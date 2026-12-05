@@ -1,0 +1,469 @@
+package com.noor.prayer
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsetsController
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.abs
+
+class MainActivity : Activity() {
+
+    private lateinit var webView: WebView
+    private var runtimeShader: RuntimeShader? = null
+    private var isAnimatingShader = false
+
+    private var scrollVelocity = 0f
+    private var touchX = 0f
+    private var touchY = 0f
+    private var touchStrength = 0f
+    private var targetTouchStrength = 0f
+
+    private val choreographer by lazy { Choreographer.getInstance() }
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            scrollVelocity *= 0.86f
+            touchStrength += (targetTouchStrength - touchStrength) * 0.22f
+
+            if (abs(scrollVelocity) < 0.002f) scrollVelocity = 0f
+            if (abs(touchStrength - targetTouchStrength) < 0.002f) {
+                touchStrength = targetTouchStrength
+            }
+
+            applyAgslEffect()
+
+            if (scrollVelocity != 0f || touchStrength > 0.002f || targetTouchStrength > 0f) {
+                choreographer.postFrameCallback(this)
+            } else {
+                isAnimatingShader = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    webView.setRenderEffect(null)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
+                cacheMode = WebSettings.LOAD_DEFAULT
+                mediaPlaybackRequiresUserGesture = false
+            }
+
+            addJavascriptInterface(Bridge(), "NoorBridge")
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    applySafeAreaInsets()
+                }
+            }
+
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        touchX = event.x
+                        touchY = event.y
+                        targetTouchStrength = 1f
+                        startShaderLoop()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        targetTouchStrength = 0f
+                        startShaderLoop()
+                    }
+                }
+                false
+            }
+        }
+
+        setContentView(webView)
+        setupEdgeToEdge()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runtimeShader = try {
+                RuntimeShader(AGSL_LIQUID_WARP)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    private fun setupEdgeToEdge() {
+        runCatching {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                @Suppress("DEPRECATION")
+                window.setDecorFitsSystemWindows(false)
+                window.insetsController?.setSystemBarsAppearance(
+                    0,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    )
+            }
+        }
+    }
+
+    private fun applySafeAreaInsets() {
+        webView.setOnApplyWindowInsetsListener { _, insets ->
+            val topPx: Int
+            val bottomPx: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sys = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or
+                        android.view.WindowInsets.Type.displayCutout()
+                )
+                topPx = sys.top
+                bottomPx = sys.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                topPx = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottomPx = insets.systemWindowInsetBottom
+            }
+            val density = resources.displayMetrics.density
+            val topDp = (topPx / density).toInt()
+            val bottomDp = (bottomPx / density).toInt()
+            webView.evaluateJavascript(
+                "window.__setSafeInsets && window.__setSafeInsets($topDp, $bottomDp);",
+                null
+            )
+            insets
+        }
+        webView.requestApplyInsets()
+    }
+
+    private fun startShaderLoop() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || runtimeShader == null) return
+        if (!isAnimatingShader) {
+            isAnimatingShader = true
+            choreographer.postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun applyAgslEffect() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val shader = runtimeShader ?: return
+        val w = webView.width.toFloat()
+        val h = webView.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        try {
+            shader.setFloatUniform("resolution", w, h)
+            shader.setFloatUniform("scrollVelocity", scrollVelocity.coerceIn(-1.5f, 1.5f))
+            shader.setFloatUniform("touchPos", touchX, touchY)
+            shader.setFloatUniform("touchStrength", touchStrength)
+
+            webView.setRenderEffect(
+                RenderEffect.createRuntimeShaderEffect(shader, "composable")
+            )
+        } catch (_: Throwable) {
+            runtimeShader = null
+            webView.setRenderEffect(null)
+        }
+    }
+
+    private fun fetchApproximateLocation() {
+        try {
+            if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION)
+                return
+            }
+
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val available = lm.allProviders
+            val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                .filter { available.contains(it) }
+
+            var best: Location? = null
+            for (p in providers) {
+                if (runCatching { lm.isProviderEnabled(p) }.getOrDefault(false)) {
+                    val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull()
+                    if (loc != null && (best == null || loc.time > best.time)) {
+                        best = loc
+                    }
+                }
+            }
+
+            if (best != null) {
+                deliverLocation(best)
+                return
+            }
+
+            val activeProvider = providers.firstOrNull {
+                runCatching { lm.isProviderEnabled(it) }.getOrDefault(false)
+            }
+            if (activeProvider == null) {
+                sendLocationError("Location provider unavailable")
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                lm.getCurrentLocation(
+                    activeProvider,
+                    CancellationSignal(),
+                    mainExecutor
+                ) { loc ->
+                    if (loc != null) deliverLocation(loc)
+                    else sendLocationError("Could not determine approximate location")
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                lm.requestSingleUpdate(
+                    activeProvider,
+                    object : LocationListener {
+                        override fun onLocationChanged(location: Location) {
+                            deliverLocation(location)
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                        override fun onProviderEnabled(provider: String) {}
+                        override fun onProviderDisabled(provider: String) {
+                            sendLocationError("Location disabled")
+                        }
+                    },
+                    mainLooper
+                )
+            }
+        } catch (_: Throwable) {
+            sendLocationError("Location unavailable")
+        }
+    }
+
+    private fun deliverLocation(loc: Location) {
+        Thread {
+            var city = ""
+            try {
+                @Suppress("DEPRECATION")
+                val list = Geocoder(this, Locale.getDefault()).getFromLocation(loc.latitude, loc.longitude, 1)
+                if (!list.isNullOrEmpty()) {
+                    val addr = list[0]
+                    city = addr.locality ?: addr.subAdminArea ?: addr.adminArea ?: ""
+                }
+            } catch (_: Exception) {
+                // Offline or geocoder unavailable; JS falls back to coordinates label.
+            }
+            val payload = JSONObject().apply {
+                put("lat", loc.latitude)
+                put("lon", loc.longitude)
+                put("city", city)
+            }.toString()
+            runOnUiThread {
+                webView.evaluateJavascript("window.__onNativeLocation && window.__onNativeLocation($payload);", null)
+            }
+        }.start()
+    }
+
+    private fun sendLocationError(msg: String) {
+        val escaped = JSONObject.quote(msg)
+        runOnUiThread {
+            webView.evaluateJavascript("window.__onNativeLocationError && window.__onNativeLocationError($escaped);", null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOCATION) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                fetchApproximateLocation()
+            } else {
+                sendLocationError("Location permission denied")
+            }
+        }
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun requestLocation() {
+            runOnUiThread { fetchApproximateLocation() }
+        }
+
+        @JavascriptInterface
+        fun onScrollDelta(deltaY: Float) {
+            runOnUiThread {
+                scrollVelocity = (scrollVelocity + deltaY * 0.015f).coerceIn(-1.2f, 1.2f)
+                startShaderLoop()
+            }
+        }
+
+        @JavascriptInterface
+        fun haptic(kind: String) {
+            runOnUiThread {
+                val code = when (kind) {
+                    "tick" -> HapticFeedbackConstants.CLOCK_TICK
+                    "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        HapticFeedbackConstants.CONFIRM
+                    } else {
+                        HapticFeedbackConstants.CONTEXT_CLICK
+                    }
+                    else -> HapticFeedbackConstants.CONTEXT_CLICK
+                }
+                webView.performHapticFeedback(code)
+            }
+        }
+
+        @JavascriptInterface
+        fun scheduleAlarms(alarmsJson: String) {
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            // Cancel existing slots (0..4 for Fajr, Dhuhr, Asr, Maghrib, Isha)
+            for (i in 0 until 5) {
+                val intent = Intent(this@MainActivity, AzanAlarmReceiver::class.java)
+                val pi = PendingIntent.getBroadcast(
+                    this@MainActivity,
+                    100 + i,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                am.cancel(pi)
+            }
+
+            try {
+                val arr = JSONArray(alarmsJson)
+                val now = System.currentTimeMillis()
+                for (i in 0 until minOf(arr.length(), 5)) {
+                    val obj = arr.getJSONObject(i)
+                    val enabled = obj.optBoolean("enabled", false)
+                    val triggerAt = obj.optLong("triggerAt", 0L)
+                    val soundMode = obj.optString("sound", "off")
+                    val name = obj.optString("name", "Prayer")
+                    val timeLabel = obj.optString("timeLabel", "")
+                    if (!enabled || soundMode == "off" || triggerAt <= now) continue
+
+                    val intent = Intent(this@MainActivity, AzanAlarmReceiver::class.java).apply {
+                        putExtra("prayerName", name)
+                        putExtra("timeLabel", timeLabel)
+                        putExtra("soundMode", soundMode)
+                    }
+                    val pi = PendingIntent.getBroadcast(
+                        this@MainActivity,
+                        100 + i,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            } catch (_: Exception) {
+                // Ignore malformed alarm payload
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        choreographer.removeFrameCallback(frameCallback)
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val REQ_LOCATION = 1001
+
+        // AGSL shader: custom blur, magnification, and edge refraction without SVG backdrop-filter artifacts
+        private const val AGSL_LIQUID_WARP = """
+            uniform shader composable;
+            uniform float2 resolution;
+            uniform float scrollVelocity;
+            uniform float2 touchPos;
+            uniform float touchStrength;
+
+            half4 sampleClamped(float2 p) {
+                float2 safe = clamp(p, float2(0.0), resolution - float2(1.0));
+                return composable.eval(safe);
+            }
+
+            half4 main(float2 fragCoord) {
+                float2 uv = fragCoord / max(resolution, float2(1.0));
+                float2 coord = fragCoord;
+
+                // 1. Scroll-driven edge bending & magnification warp
+                float edgeY = abs(uv.y - 0.5) * 2.0;
+                float edgeCurve = edgeY * edgeY;
+                float warpX = (uv.x - 0.5) * scrollVelocity * 28.0 * edgeCurve;
+                float warpY = (uv.y - 0.5) * abs(scrollVelocity) * 18.0 * edgeCurve;
+                coord += float2(warpX, warpY);
+
+                // 2. Touch liquid-glass magnification + edge refraction + custom radial blur
+                float blurRadius = abs(scrollVelocity) * 2.2 * edgeCurve;
+                if (touchStrength > 0.001) {
+                    float2 delta = coord - touchPos;
+                    float dist = length(delta);
+                    float radius = 175.0;
+                    if (dist < radius && dist > 0.001) {
+                        float norm = dist / radius;
+                        float lens = (1.0 - norm * norm) * touchStrength;
+                        float factor = (norm < 0.72) ? (-0.16 * lens) : (0.20 * lens * (norm - 0.72));
+                        coord += delta * factor;
+                        blurRadius += 2.6 * lens * norm;
+                    }
+                }
+
+                // 3. Custom 5-tap AGSL blur when warping or magnifying
+                if (blurRadius > 0.15) {
+                    half4 c0 = sampleClamped(coord);
+                    half4 c1 = sampleClamped(coord + float2(blurRadius, 0.0));
+                    half4 c2 = sampleClamped(coord - float2(blurRadius, 0.0));
+                    half4 c3 = sampleClamped(coord + float2(0.0, blurRadius));
+                    half4 c4 = sampleClamped(coord - float2(0.0, blurRadius));
+                    return (c0 * 2.0 + c1 + c2 + c3 + c4) / 6.0;
+                }
+
+                return sampleClamped(coord);
+            }
+        """
+    }
+}
