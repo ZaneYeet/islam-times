@@ -5,7 +5,9 @@
 A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaScript** with **zero external Gradle dependencies** and an APK size under **510 KB**.
 
 <p align="center">
-  <img src="docs/screenshot-home.jpg" alt="Islam Times on Android" width="320" />
+  <img src="docs/screenshot-home.jpg" alt="Islam Times Home" width="260" />
+  <img src="docs/screenshot-pill.jpg" alt="Expanded Countdown Pill" width="260" />
+  <img src="docs/screenshot-sheet.jpg" alt="Location, Fiqh & Azan Settings" width="260" />
 </p>
 
 ## Highlights
