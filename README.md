@@ -5,9 +5,11 @@
 A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaScript** with **zero external Gradle dependencies** and a **~1.22 MB** APK (including the full recited Adhan audio).
 
 <p align="center">
-  <img src="docs/screenshot-home.jpg" alt="Islam Times Home" width="260" />
-  <img src="docs/screenshot-pill.jpg" alt="Expanded Countdown Pill" width="260" />
-  <img src="docs/screenshot-sheet.jpg" alt="Location, Fiqh & Azan Settings" width="260" />
+  <img src="docs/home.jpg" alt="Islam Times Today" width="180" />
+  <img src="docs/drawer.jpg" alt="All Times Drawer with Sunrise & Tahajjud" width="180" />
+  <img src="docs/pill-expanded.jpg" alt="Expanded Countdown Pill" width="180" />
+  <img src="docs/alarms.jpg" alt="Prayer Alarms Page" width="180" />
+  <img src="docs/location-fiqh.png" alt="Location & Fiqh Sheet" width="180" />
 </p>
 
 ## Highlights
