@@ -15,15 +15,18 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.provider.Settings
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -94,6 +97,11 @@ class MainActivity : Activity() {
             addJavascriptInterface(Bridge(), "NoorBridge")
 
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url?.toString() ?: return true
+                    return !uri.startsWith("file:///android_asset/")
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     applySafeAreaInsets()
@@ -313,6 +321,39 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val granted = checkAlarmPermissions()
+        webView.evaluateJavascript("window.__onAlarmPermissionsChanged && window.__onAlarmPermissionsChanged($granted);", null)
+    }
+
+    private fun checkAlarmPermissions(): Boolean {
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val exactOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) am.canScheduleExactAlarms() else true
+        val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+        return exactOk && notifOk
+    }
+
+    private fun promptAlarmPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (!am.canScheduleExactAlarms()) {
+                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                runCatching { startActivity(intent) }
+            }
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -325,6 +366,16 @@ class MainActivity : Activity() {
             } else {
                 sendLocationError("Location permission denied")
             }
+        } else if (requestCode == REQ_NOTIF) {
+            // If notifications were just granted, check if exact alarm still needs Settings
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                if (!am.canScheduleExactAlarms()) {
+                    promptAlarmPermissions()
+                }
+            }
+            val granted = checkAlarmPermissions()
+            webView.evaluateJavascript("window.__onAlarmPermissionsChanged && window.__onAlarmPermissionsChanged($granted);", null)
         }
     }
 
@@ -356,6 +407,35 @@ class MainActivity : Activity() {
                 }
                 webView.performHapticFeedback(code)
             }
+        }
+
+        @JavascriptInterface
+        fun hasAlarmPermissions(): Boolean = checkAlarmPermissions()
+
+        @JavascriptInterface
+        fun requestAlarmPermissions() {
+            runOnUiThread { promptAlarmPermissions() }
+        }
+
+        @JavascriptInterface
+        fun scheduleTestAzan(soundMode: String, prayerName: String): Long {
+            val triggerAt = System.currentTimeMillis() + 60_000L
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val mode = if (soundMode == "off") "10sec" else soundMode
+            val label = prayerName.ifBlank { "Asr" }
+            val intent = Intent(this@MainActivity, AzanAlarmReceiver::class.java).apply {
+                putExtra("prayerName", label)
+                putExtra("timeLabel", "1 min test")
+                putExtra("soundMode", mode)
+            }
+            val pi = PendingIntent.getBroadcast(
+                this@MainActivity,
+                199,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            scheduleExactOrFallback(am, triggerAt, pi)
+            return triggerAt
         }
 
         @JavascriptInterface
@@ -396,11 +476,26 @@ class MainActivity : Activity() {
                         intent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    scheduleExactOrFallback(am, triggerAt, pi)
                 }
             } catch (_: Exception) {
                 // Ignore malformed alarm payload
             }
+        }
+    }
+
+    private fun scheduleExactOrFallback(am: AlarmManager, triggerAt: Long, pi: PendingIntent) {
+        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) am.canScheduleExactAlarms() else true
+        if (canExact) {
+            val showPi = PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pi)
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         }
     }
 
@@ -412,6 +507,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_LOCATION = 1001
+        private const val REQ_NOTIF = 1002
 
         // AGSL shader: custom blur, magnification, and edge refraction without SVG backdrop-filter artifacts
         private const val AGSL_LIQUID_WARP = """

@@ -12,15 +12,22 @@
     lon: 39.8262,
     city: "Makkah",
     autoLocation: true,
-    method: 4, // Umm al-Qura default until user picks
-    school: 0, // 0 = Shafi'i, 1 = Hanafi
-    sound: "off", // "off" | "full" | "10sec" | "takbir"
+    method: 4,
+    school: 0,
+    sound: "off", // "off" | "full" | "10sec" | "takbir" | "tts"
     alarms: {
       Fajr: false,
       Dhuhr: false,
       Asr: false,
       Maghrib: false,
       Isha: false
+    },
+    customTimes: {
+      Fajr: "",
+      Dhuhr: "",
+      Asr: "",
+      Maghrib: "",
+      Isha: ""
     },
     use24h: false
   };
@@ -31,15 +38,20 @@
   let searchTimer = null;
 
   const el = {
+    todayView: document.getElementById("todayView"),
+    alarmsView: document.getElementById("alarmsView"),
     cityTrigger: document.getElementById("cityTrigger"),
     cityLabel: document.getElementById("cityLabel"),
     statusBadge: document.getElementById("statusBadge"),
-    settingsBtn: document.getElementById("settingsBtn"),
+    openAlarmsBtn: document.getElementById("openAlarmsBtn"),
+    alarmActiveDot: document.getElementById("alarmActiveDot"),
+    backTodayBtn: document.getElementById("backTodayBtn"),
     heroStack: document.getElementById("heroStack"),
     heroCard: document.getElementById("heroCard"),
     heroRole: document.getElementById("heroRole"),
     heroName: document.getElementById("heroName"),
     heroTime: document.getElementById("heroTime"),
+    heroProgressFill: document.getElementById("heroProgressFill"),
     secondHeroCard: document.getElementById("secondHeroCard"),
     secondHeroRole: document.getElementById("secondHeroRole"),
     secondHeroName: document.getElementById("secondHeroName"),
@@ -47,6 +59,7 @@
     drawerToggle: document.getElementById("drawerToggle"),
     drawerList: document.getElementById("drawerList"),
     drawerInner: document.getElementById("drawerInner"),
+    pillDock: document.getElementById("pillDock"),
     bottomPill: document.getElementById("bottomPill"),
     pillPrimary: document.getElementById("pillPrimary"),
     pillCountdown: document.getElementById("pillCountdown"),
@@ -63,7 +76,12 @@
     schoolSeg: document.getElementById("schoolSeg"),
     methodGrid: document.getElementById("methodGrid"),
     soundSeg: document.getElementById("soundSeg"),
-    alarmPrayers: document.getElementById("alarmPrayers")
+    soundHint: document.getElementById("soundHint"),
+    alarmList: document.getElementById("alarmList"),
+    alarmPermBanner: document.getElementById("alarmPermBanner"),
+    grantAlarmPermBtn: document.getElementById("grantAlarmPermBtn"),
+    testAzanBtn: document.getElementById("testAzanBtn"),
+    testAzanStatus: document.getElementById("testAzanStatus")
   };
 
   function loadPrefs() {
@@ -74,7 +92,8 @@
       return {
         ...DEFAULT_PREFS,
         ...parsed,
-        alarms: { ...DEFAULT_PREFS.alarms, ...(parsed.alarms || {}) }
+        alarms: { ...DEFAULT_PREFS.alarms, ...(parsed.alarms || {}) },
+        customTimes: { ...DEFAULT_PREFS.customTimes, ...(parsed.customTimes || {}) }
       };
     } catch (_) {
       return structuredClone(DEFAULT_PREFS);
@@ -112,6 +131,16 @@
     }
   }
 
+  function switchPage(page) {
+    haptic("click");
+    const showAlarms = page === "alarms";
+    el.todayView.hidden = showAlarms;
+    el.alarmsView.hidden = !showAlarms;
+    el.pillDock.classList.toggle("hidden-dock", showAlarms);
+    window.scrollTo({ top: 0, behavior: "instant" });
+    if (showAlarms) renderAlarmsPage();
+  }
+
   window.__setSafeInsets = function (topDp, bottomDp) {
     document.documentElement.style.setProperty("--safe-top", `${topDp}px`);
     document.documentElement.style.setProperty("--safe-bottom", `${bottomDp}px`);
@@ -134,6 +163,10 @@
     ensure60DayCache(false);
   };
 
+  window.__onAlarmPermissionsChanged = function () {
+    refreshAlarmPermissionUI();
+  };
+
   function countCachedAhead(daysMap, now) {
     let count = 0;
     for (let i = 0; i < 62; i++) {
@@ -152,6 +185,7 @@
     if (!forceRefresh && sameKey && ahead >= 55) {
       el.statusBadge.textContent = "60d cached";
       renderTick();
+      renderAlarmsPage();
       syncAlarms();
       return;
     }
@@ -159,7 +193,6 @@
     el.statusBadge.textContent = "Syncing...";
     const mergedDays = sameKey ? Core.pruneOldDays(cache.days, now) : {};
 
-    // Fetch current month + next 2 months to guarantee >= 60 days offline coverage
     const months = [];
     for (let offset = 0; offset < 3; offset++) {
       const mDate = new Date(now.getFullYear(), now.getMonth() + offset, 1);
@@ -190,11 +223,13 @@
       saveCache();
       el.statusBadge.textContent = "60d cached";
       renderTick();
+      renderAlarmsPage();
       syncAlarms();
     } catch (_) {
       const fallbackCount = countCachedAhead(cache.days || {}, now);
       el.statusBadge.textContent = fallbackCount > 0 ? `Offline · ${fallbackCount}d` : "Offline";
       renderTick();
+      renderAlarmsPage();
     }
   }
 
@@ -215,14 +250,13 @@
       el.heroTime.textContent = "--:--";
       el.secondHeroName.textContent = "--";
       el.secondHeroTime.textContent = "--:--";
-      el.pillPrimary.textContent = "Connect to cache 60 days";
+      el.pillPrimary.textContent = "Connect to cache";
       el.pillCountdown.textContent = "--";
       return;
     }
 
     const state = Core.resolvePrayerViewState(nowMs, todayTimings, tomorrowTimings, now);
 
-    // Order Hero and Second Hero: if Dhuhr active & Asr <= 1h, Second Hero (Dhuhr) sits ABOVE Hero (Asr)
     if (state.secondHeroAbove) {
       if (el.heroStack.firstElementChild !== el.secondHeroCard) {
         el.heroStack.insertBefore(el.secondHeroCard, el.heroCard);
@@ -237,27 +271,43 @@
     el.heroName.textContent = state.hero.name;
     el.heroTime.textContent = Core.formatTime(state.hero.timeMs, prefs.use24h);
 
+    if (el.heroProgressFill && state.currentPrayer && state.hero.timeMs != null && state.currentEndMs != null) {
+      const span = Math.max(1, state.currentEndMs - state.hero.timeMs);
+      const pct = Math.max(0, Math.min(100, ((nowMs - state.hero.timeMs) / span) * 100));
+      el.heroProgressFill.style.width = `${pct.toFixed(1)}%`;
+    } else if (el.heroProgressFill) {
+      el.heroProgressFill.style.width = "0%";
+    }
+
     el.secondHeroRole.textContent = state.secondHero.role;
     el.secondHeroName.textContent = state.secondHero.name;
     el.secondHeroTime.textContent = Core.formatTime(state.secondHero.timeMs, prefs.use24h);
 
-    // Collapsed drawer items (includes Sunrise & Last Third of the Night)
-    el.drawerInner.innerHTML = state.collapsedItems
-      .map((item) => {
+    el.drawerInner.replaceChildren(
+      ...state.collapsedItems.map((item) => {
         const isSpecial = item.key === "Sunrise" || item.key === "LastThird";
-        return `
-          <div class="prayer-row ${isSpecial ? "special" : ""}">
-            <div class="prayer-row-left">
-              <span class="prayer-row-name">${item.name}</span>
-              <span class="prayer-row-note">${item.note}</span>
-            </div>
-            <span class="prayer-row-time">${Core.formatTime(item.timeMs, prefs.use24h)}</span>
-          </div>
-        `;
-      })
-      .join("");
+        const row = document.createElement("div");
+        row.className = `prayer-row ${isSpecial ? "special" : ""}`;
 
-    // Bottom Liquid Glass Pill
+        const left = document.createElement("div");
+        left.className = "prayer-row-left";
+        const n = document.createElement("span");
+        n.className = "prayer-row-name";
+        n.textContent = item.name;
+        const note = document.createElement("span");
+        note.className = "prayer-row-note";
+        note.textContent = item.note;
+        left.append(n, note);
+
+        const t = document.createElement("span");
+        t.className = "prayer-row-time";
+        t.textContent = Core.formatTime(item.timeMs, prefs.use24h);
+
+        row.append(left, t);
+        return row;
+      })
+    );
+
     if (state.currentPrayer && state.currentEndMs != null) {
       const remEnd = state.currentEndMs - nowMs;
       el.pillPrimary.textContent = `${state.currentPrayer} ends in`;
@@ -277,22 +327,39 @@
     el.pillNextValue.textContent = `${Core.formatTime(state.nextPrayerMs, prefs.use24h)} · ${remNextStart}`;
   }
 
+  function resolveAlarmTriggerMs(name, now, todayTimings, tomTimings) {
+    const nowMs = now.getTime();
+    const tomDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const custom = (prefs.customTimes && prefs.customTimes[name]) || "";
+    if (custom) {
+      let t = Core.parseAladhanTime(custom, now);
+      if (t != null && t <= nowMs) {
+        t = Core.parseAladhanTime(custom, tomDate);
+      }
+      return t;
+    }
+    if (!todayTimings) return null;
+    let triggerAt = Core.parseAladhanTime(todayTimings[name], now);
+    if (triggerAt != null && triggerAt <= nowMs && tomTimings) {
+      triggerAt = Core.parseAladhanTime(tomTimings[name], tomDate);
+    }
+    return triggerAt;
+  }
+
   function syncAlarms() {
+    const anyOn = prefs.sound !== "off" && Core.PRAYER_ORDER.some((n) => Boolean(prefs.alarms[n]));
+    if (el.alarmActiveDot) el.alarmActiveDot.hidden = !anyOn;
+
     if (!Bridge || typeof Bridge.scheduleAlarms !== "function") return;
     const now = new Date();
-    const nowMs = now.getTime();
     const todayKey = Core.dateKey(now);
     const tomDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const tomKey = Core.dateKey(tomDate);
     const todayTimings = cache.days && cache.days[todayKey];
     const tomTimings = cache.days && cache.days[tomKey];
-    if (!todayTimings) return;
 
     const payload = Core.PRAYER_ORDER.map((name) => {
-      let triggerAt = Core.parseAladhanTime(todayTimings[name], now);
-      if (triggerAt != null && triggerAt <= nowMs && tomTimings) {
-        triggerAt = Core.parseAladhanTime(tomTimings[name], tomDate);
-      }
+      const triggerAt = resolveAlarmTriggerMs(name, now, todayTimings, tomTimings);
       return {
         name,
         enabled: Boolean(prefs.alarms[name]) && prefs.sound !== "off",
@@ -303,6 +370,131 @@
     });
 
     Bridge.scheduleAlarms(JSON.stringify(payload));
+  }
+
+  function refreshAlarmPermissionUI() {
+    if (!el.alarmPermBanner) return;
+    const hasPerm = !Bridge || typeof Bridge.hasAlarmPermissions !== "function" || Bridge.hasAlarmPermissions();
+    el.alarmPermBanner.hidden = hasPerm;
+  }
+
+  function renderAlarmsPage() {
+    if (!el.alarmList) return;
+    const now = new Date();
+    const todayTimings = cache.days && cache.days[Core.dateKey(now)];
+
+    el.soundSeg.querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.sound === prefs.sound);
+    });
+
+    const hints = {
+      off: "Alarms are off. Select a sound mode to enable prayer alarms.",
+      full: "Plays the full recited Adhan.",
+      "10sec": "Plays the opening 10 seconds of the Adhan.",
+      takbir: "Plays the opening Allahu Akbar twice.",
+      tts: "Speaks e.g. 'Asr time. Asr time.' using your phone's voice."
+    };
+    if (el.soundHint) el.soundHint.textContent = hints[prefs.sound] || "";
+
+    refreshAlarmPermissionUI();
+
+    el.alarmList.replaceChildren(
+      ...Core.PRAYER_ORDER.map((name) => {
+        const enabled = Boolean(prefs.alarms[name]);
+        const customVal = (prefs.customTimes && prefs.customTimes[name]) || "";
+        const isCustom = customVal.length > 0;
+        const autoMs = todayTimings ? Core.parseAladhanTime(todayTimings[name], now) : null;
+        const autoLabel = Core.formatTime(autoMs, prefs.use24h);
+
+        const card = document.createElement("div");
+        card.className = `alarm-item ${enabled && prefs.sound !== "off" ? "enabled" : ""}`;
+
+        const top = document.createElement("div");
+        top.className = "alarm-item-top";
+
+        const info = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "alarm-item-title";
+        title.textContent = name;
+        const sub = document.createElement("div");
+        sub.className = "alarm-item-sub";
+        sub.textContent = isCustom ? `Custom · ${customVal} (Prayer ${autoLabel})` : `Prayer time · ${autoLabel}`;
+        info.append(title, sub);
+
+        const sw = document.createElement("button");
+        sw.type = "button";
+        sw.className = `alarm-switch ${enabled ? "on" : ""}`;
+        sw.setAttribute("aria-label", `Toggle ${name} alarm`);
+        sw.addEventListener("click", () => {
+          haptic("confirm");
+          prefs.alarms[name] = !prefs.alarms[name];
+          if (prefs.alarms[name] && prefs.sound === "off") {
+            prefs.sound = "10sec";
+          }
+          savePrefs();
+          if (prefs.alarms[name] && Bridge && typeof Bridge.hasAlarmPermissions === "function" && !Bridge.hasAlarmPermissions()) {
+            Bridge.requestAlarmPermissions();
+          }
+          renderAlarmsPage();
+          syncAlarms();
+        });
+
+        top.append(info, sw);
+
+        const controls = document.createElement("div");
+        controls.className = "alarm-item-controls";
+
+        const chips = document.createElement("div");
+        chips.className = "mode-chips";
+
+        const autoBtn = document.createElement("button");
+        autoBtn.type = "button";
+        autoBtn.className = `mini-chip ${!isCustom ? "active" : ""}`;
+        autoBtn.textContent = "Auto";
+        autoBtn.addEventListener("click", () => {
+          haptic("tick");
+          prefs.customTimes[name] = "";
+          savePrefs();
+          renderAlarmsPage();
+          syncAlarms();
+        });
+
+        const customBtn = document.createElement("button");
+        customBtn.type = "button";
+        customBtn.className = `mini-chip ${isCustom ? "active" : ""}`;
+        customBtn.textContent = "Custom";
+        customBtn.addEventListener("click", () => {
+          haptic("tick");
+          if (!prefs.customTimes[name]) {
+            const fallback = todayTimings && todayTimings[name] ? String(todayTimings[name]).slice(0, 5) : "05:30";
+            prefs.customTimes[name] = fallback;
+            savePrefs();
+            renderAlarmsPage();
+            syncAlarms();
+          }
+        });
+
+        chips.append(autoBtn, customBtn);
+        controls.append(chips);
+
+        if (isCustom) {
+          const input = document.createElement("input");
+          input.type = "time";
+          input.className = "time-input";
+          input.value = customVal;
+          input.addEventListener("change", () => {
+            prefs.customTimes[name] = input.value || "";
+            savePrefs();
+            renderAlarmsPage();
+            syncAlarms();
+          });
+          controls.append(input);
+        }
+
+        card.append(top, controls);
+        return card;
+      })
+    );
   }
 
   function renderPrefsUI() {
@@ -316,17 +508,8 @@
       btn.classList.toggle("active", Number(btn.dataset.method) === prefs.method);
     });
 
-    el.soundSeg.querySelectorAll(".seg-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.sound === prefs.sound);
-    });
-
-    const alarmsDisabled = prefs.sound === "off";
-    el.alarmPrayers.innerHTML = Core.PRAYER_ORDER.map((name) => {
-      const on = Boolean(prefs.alarms[name]);
-      return `<button class="alarm-chip ${on && !alarmsDisabled ? "active" : ""}" data-prayer="${name}" type="button" ${
-        alarmsDisabled ? "disabled" : ""
-      }>${name}</button>`;
-    }).join("");
+    const anyOn = prefs.sound !== "off" && Core.PRAYER_ORDER.some((n) => Boolean(prefs.alarms[n]));
+    if (el.alarmActiveDot) el.alarmActiveDot.hidden = !anyOn;
   }
 
   async function searchCities(query) {
@@ -374,6 +557,7 @@
     el.bottomPill.addEventListener("click", () => {
       haptic("click");
       const expanded = el.bottomPill.classList.toggle("expanded");
+      if (el.pillDock) el.pillDock.classList.toggle("expanded", expanded);
       el.bottomPill.setAttribute("aria-expanded", String(expanded));
     });
 
@@ -384,7 +568,9 @@
     });
 
     el.cityTrigger.addEventListener("click", openSheet);
-    el.settingsBtn.addEventListener("click", openSheet);
+    el.openAlarmsBtn.addEventListener("click", () => switchPage("alarms"));
+    el.backTodayBtn.addEventListener("click", () => switchPage("today"));
+
     el.sheetClose.addEventListener("click", closeSheet);
     el.sheetBackdrop.addEventListener("click", (e) => {
       if (e.target === el.sheetBackdrop) closeSheet();
@@ -445,22 +631,40 @@
       haptic("tick");
       prefs.sound = btn.dataset.sound;
       savePrefs();
-      renderPrefsUI();
+      renderAlarmsPage();
+      if (prefs.sound !== "off" && Bridge && typeof Bridge.hasAlarmPermissions === "function" && !Bridge.hasAlarmPermissions()) {
+        Bridge.requestAlarmPermissions();
+      }
       syncAlarms();
     });
 
-    el.alarmPrayers.addEventListener("click", (e) => {
-      const btn = e.target.closest(".alarm-chip");
-      if (!btn || btn.disabled) return;
-      haptic("confirm");
-      const name = btn.dataset.prayer;
-      prefs.alarms[name] = !prefs.alarms[name];
-      savePrefs();
-      renderPrefsUI();
-      syncAlarms();
-    });
+    if (el.grantAlarmPermBtn) {
+      el.grantAlarmPermBtn.addEventListener("click", () => {
+        haptic("click");
+        if (Bridge && typeof Bridge.requestAlarmPermissions === "function") {
+          Bridge.requestAlarmPermissions();
+        }
+      });
+    }
 
-    // Forward scroll velocity to Kotlin AGSL RenderEffect
+    if (el.testAzanBtn) {
+      el.testAzanBtn.addEventListener("click", () => {
+        haptic("confirm");
+        if (!Bridge) return;
+        if (typeof Bridge.hasAlarmPermissions === "function" && !Bridge.hasAlarmPermissions()) {
+          Bridge.requestAlarmPermissions();
+          el.testAzanStatus.hidden = false;
+          el.testAzanStatus.textContent = "Grant permission, then tap Test 1m again.";
+          return;
+        }
+        if (typeof Bridge.scheduleTestAzan === "function") {
+          const triggerAt = Bridge.scheduleTestAzan(prefs.sound, "Asr");
+          el.testAzanStatus.hidden = false;
+          el.testAzanStatus.textContent = `Test alarm set for ${Core.formatTime(triggerAt, prefs.use24h)} (in 1 min)`;
+        }
+      });
+    }
+
     window.addEventListener(
       "scroll",
       () => {

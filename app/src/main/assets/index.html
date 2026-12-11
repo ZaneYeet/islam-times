@@ -10,56 +10,98 @@
   <div class="ambient-field" aria-hidden="true"></div>
 
   <main class="app-shell">
-    <header class="top-bar">
-      <button id="cityTrigger" class="city-trigger" type="button" aria-label="Select city and settings">
-        <span class="dot" aria-hidden="true"></span>
-        <span id="cityLabel">Locating...</span>
-      </button>
-      <div class="top-meta">
-        <span id="statusBadge" class="badge-subtle">Ready</span>
-        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Open prayer settings and alarms">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
-            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+    <!-- TODAY VIEW -->
+    <section id="todayView" class="page-view active">
+      <header class="top-bar">
+        <button id="cityTrigger" class="city-trigger" type="button" aria-label="Select city and calculation method">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="cityLabel">Locating...</span>
+        </button>
+        <div class="top-meta">
+          <span id="statusBadge" class="badge-subtle">Ready</span>
+          <button id="openAlarmsBtn" class="icon-btn" type="button" aria-label="Open prayer alarms">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span id="alarmActiveDot" class="alarm-active-dot" hidden></span>
+          </button>
+        </div>
+      </header>
+
+      <section id="heroStack" class="hero-stack" aria-live="polite">
+        <article id="heroCard" class="hero-card">
+          <div id="heroRole" class="hero-role">Current</div>
+          <h1 id="heroName" class="hero-name">--</h1>
+          <div id="heroTime" class="hero-time">--:--</div>
+          <div class="hero-progress" aria-hidden="true">
+            <div id="heroProgressFill" class="hero-progress-fill"></div>
+          </div>
+        </article>
+
+        <article id="secondHeroCard" class="second-hero">
+          <div class="second-hero-meta">
+            <span id="secondHeroRole" class="second-hero-role">Next</span>
+            <span id="secondHeroName" class="second-hero-name">--</span>
+          </div>
+          <div id="secondHeroTime" class="second-hero-time">--:--</div>
+        </article>
+      </section>
+
+      <section class="drawer-section">
+        <button id="drawerToggle" class="drawer-toggle" type="button" aria-expanded="false">
+          <span>All times · Sunrise &amp; Tahajjud</span>
+          <svg class="drawer-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
           </svg>
         </button>
-      </div>
-    </header>
-
-    <section id="heroStack" class="hero-stack" aria-live="polite">
-      <article id="heroCard" class="hero-card">
-        <div id="heroRole" class="hero-role">Current</div>
-        <h1 id="heroName" class="hero-name">--</h1>
-        <div id="heroTime" class="hero-time">--:--</div>
-      </article>
-
-      <article id="secondHeroCard" class="second-hero">
-        <div class="second-hero-meta">
-          <span id="secondHeroRole" class="second-hero-role">Next</span>
-          <span id="secondHeroName" class="second-hero-name">--</span>
+        <div id="drawerList" class="drawer-list">
+          <div id="drawerInner" class="drawer-inner"></div>
         </div>
-        <div id="secondHeroTime" class="second-hero-time">--:--</div>
-      </article>
+      </section>
     </section>
 
-    <section class="drawer-section">
-      <button id="drawerToggle" class="drawer-toggle" type="button" aria-expanded="false">
-        <span>All times · Sunrise &amp; Tahajjud</span>
-        <svg class="drawer-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
-      </button>
-      <div id="drawerList" class="drawer-list">
-        <div id="drawerInner" class="drawer-inner"></div>
+    <!-- ALARMS PAGE -->
+    <section id="alarmsView" class="page-view" hidden>
+      <header class="top-bar">
+        <button id="backTodayBtn" class="city-trigger" type="button" aria-label="Back to prayer times">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+          <span>Today</span>
+        </button>
+        <h2 class="page-title">Prayer Alarms</h2>
+        <button id="testAzanBtn" class="test-azan-btn" type="button">Test 1m</button>
+      </header>
+
+      <div id="alarmPermBanner" class="perm-banner" hidden>
+        <span>Allow exact alarms &amp; notifications so Azan rings on time</span>
+        <button id="grantAlarmPermBtn" class="perm-btn" type="button">Allow</button>
       </div>
+
+      <div class="sound-card">
+        <span class="field-label">Azan Sound</span>
+        <div id="soundSeg" class="seg-pill" role="group" aria-label="Azan alarm sound">
+          <button class="seg-btn" data-sound="off" type="button">Off</button>
+          <button class="seg-btn" data-sound="full" type="button">Full</button>
+          <button class="seg-btn" data-sound="10sec" type="button">10s</button>
+          <button class="seg-btn" data-sound="takbir" type="button">2× Takbir</button>
+          <button class="seg-btn" data-sound="tts" type="button">Voice</button>
+        </div>
+        <p id="soundHint" class="sound-hint">Off by default. Choose real Adhan or Voice TTS.</p>
+      </div>
+
+      <div id="testAzanStatus" class="test-status-bar" hidden></div>
+
+      <div id="alarmList" class="alarm-list"></div>
     </section>
   </main>
 
-  <div class="pill-dock">
+  <div id="pillDock" class="pill-dock">
     <button id="bottomPill" class="liquid-pill" type="button" aria-expanded="false">
       <div class="pill-content">
         <div class="pill-summary">
-          <span id="pillPrimary" class="pill-primary">Loading prayer window</span>
+          <span id="pillPrimary" class="pill-primary">Loading</span>
           <span id="pillCountdown" class="pill-countdown">--</span>
         </div>
         <div class="pill-details">
@@ -83,7 +125,7 @@
       <div class="sheet-inner">
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="sheet-header">
-          <h2 id="sheetTitle" class="sheet-title">Location &amp; Preferences</h2>
+          <h2 id="sheetTitle" class="sheet-title">Location &amp; Fiqh</h2>
           <button id="sheetClose" class="sheet-close" type="button">Done</button>
         </div>
 
@@ -112,17 +154,6 @@
             <button class="method-btn" data-method="2" type="button">ISNA</button>
             <button class="method-btn" data-method="4" type="button">Umm al-Qura</button>
           </div>
-        </div>
-
-        <div>
-          <span class="field-label">Azan Alarms (off by default)</span>
-          <div id="soundSeg" class="seg-pill" role="group" aria-label="Azan alarm sound">
-            <button class="seg-btn" data-sound="off" type="button">Off</button>
-            <button class="seg-btn" data-sound="full" type="button">Full</button>
-            <button class="seg-btn" data-sound="10sec" type="button">10s</button>
-            <button class="seg-btn" data-sound="takbir" type="button">2× Takbir</button>
-          </div>
-          <div id="alarmPrayers" class="alarm-grid"></div>
         </div>
       </div>
     </div>
