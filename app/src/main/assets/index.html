@@ -95,7 +95,50 @@
 
       <div id="alarmList" class="alarm-list"></div>
     </section>
+
+    <!-- NEARBY MOSQUES LIST PAGE -->
+    <section id="mosquesView" class="page-view" hidden>
+      <header class="top-bar mosques-header">
+        <h2 class="page-title">Nearby Mosques</h2>
+        <button id="refreshMosquesBtn" class="map-tool-pill" type="button">Refresh</button>
+      </header>
+
+      <div id="precisePromptBanner" class="perm-banner">
+        <span id="precisePromptText">Use precise GPS location for closer mosques</span>
+        <button id="enablePreciseBtn" class="perm-btn" type="button">Update</button>
+      </div>
+
+      <div class="mosque-warning" role="note">
+        Listings come from public sources — a mosque may or may not exist, or may be closed or renamed. Open Google Maps and specifically check <strong>Street View</strong> before visiting.
+      </div>
+
+      <div id="mosquesStatus" class="mosques-status" hidden>
+        <span id="mosquesStatusText">Searching nearby mosques...</span>
+      </div>
+
+      <div id="mosquesList" class="mosques-list"></div>
+
+      <button id="backFromMosquesBtn" class="corner-fab bottom-left" type="button" aria-label="Return to home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"/>
+        </svg>
+      </button>
+    </section>
   </main>
+
+  <button id="openMosquesBtn" class="corner-fab bottom-right" type="button" aria-label="Nearby mosques">
+    <!-- Mosque dome & minarets icon -->
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3c0 1.4 0 2 0 2"/>
+      <path d="M7 11c0-3.2 2.2-5.4 5-6 2.8.6 5 2.8 5 6"/>
+      <path d="M3 10v10M21 10v10"/>
+      <path d="M3 10l1.5-2L6 10"/>
+      <path d="M18 10l1.5-2L21 10"/>
+      <path d="M3 20h18"/>
+      <path d="M6 11h12v9H6z"/>
+      <path d="M10.2 20v-3.5a1.8 1.8 0 0 1 3.6 0V20"/>
+    </svg>
+  </button>
 
   <div id="pillDock" class="pill-dock">
     <button id="bottomPill" class="liquid-pill" type="button" aria-expanded="false">

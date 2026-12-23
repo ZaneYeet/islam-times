@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private var touchY = 0f
     private var touchStrength = 0f
     private var targetTouchStrength = 0f
+    private var fineLocationCancel: CancellationSignal? = null
+    private var fineLocationListener: LocationListener? = null
 
     private val choreographer by lazy { Choreographer.getInstance() }
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -366,6 +368,14 @@ class MainActivity : Activity() {
             } else {
                 sendLocationError("Location permission denied")
             }
+        } else if (requestCode == REQ_FINE_LOCATION) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                fetchPreciseLocationForMap()
+            } else {
+                runOnUiThread {
+                    webView.evaluateJavascript("window.__onMapPreciseError && window.__onMapPreciseError('Precise location denied');", null)
+                }
+            }
         } else if (requestCode == REQ_NOTIF) {
             // If notifications were just granted, check if exact alarm still needs Settings
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -379,10 +389,127 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun hasFineLocationPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun stopFineLocationUpdates() {
+        fineLocationCancel?.cancel()
+        fineLocationCancel = null
+        fineLocationListener?.let { listener ->
+            runCatching {
+                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                lm.removeUpdates(listener)
+            }
+        }
+        fineLocationListener = null
+    }
+
+    private fun fetchPreciseLocationForMap() {
+        try {
+            if (!hasFineLocationPermission()) {
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    REQ_FINE_LOCATION
+                )
+                return
+            }
+
+            stopFineLocationUpdates()
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val available = lm.allProviders
+            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .filter { available.contains(it) && runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+
+            val activeProvider = providers.firstOrNull()
+            if (activeProvider == null) {
+                runOnUiThread {
+                    webView.evaluateJavascript("window.__onMapPreciseError && window.__onMapPreciseError('GPS unavailable');", null)
+                }
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val signal = CancellationSignal()
+                fineLocationCancel = signal
+                lm.getCurrentLocation(activeProvider, signal, mainExecutor) { loc ->
+                    fineLocationCancel = null
+                    if (loc != null) deliverMapPreciseLocation(loc)
+                    else {
+                        val fallback = runCatching { lm.getLastKnownLocation(activeProvider) }.getOrNull()
+                        if (fallback != null) deliverMapPreciseLocation(fallback)
+                        else webView.evaluateJavascript("window.__onMapPreciseError && window.__onMapPreciseError('Could not lock GPS');", null)
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        fineLocationListener = null
+                        deliverMapPreciseLocation(location)
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                    override fun onProviderEnabled(provider: String) {}
+                    override fun onProviderDisabled(provider: String) {}
+                }
+                fineLocationListener = listener
+                @Suppress("DEPRECATION")
+                lm.requestSingleUpdate(activeProvider, listener, mainLooper)
+            }
+        } catch (_: Throwable) {
+            webView.evaluateJavascript("window.__onMapPreciseError && window.__onMapPreciseError('Precise location unavailable');", null)
+        }
+    }
+
+    private fun deliverMapPreciseLocation(loc: Location) {
+        val payload = JSONObject().apply {
+            put("lat", loc.latitude)
+            put("lon", loc.longitude)
+            put("accuracy", loc.accuracy.toDouble())
+        }.toString()
+        runOnUiThread {
+            webView.evaluateJavascript("window.__onMapPreciseLocation && window.__onMapPreciseLocation($payload);", null)
+        }
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun requestLocation() {
             runOnUiThread { fetchApproximateLocation() }
+        }
+
+        @JavascriptInterface
+        fun hasPreciseLocation(): Boolean = hasFineLocationPermission()
+
+        @JavascriptInterface
+        fun requestPreciseLocation() {
+            runOnUiThread { fetchPreciseLocationForMap() }
+        }
+
+        @JavascriptInterface
+        fun stopPreciseLocation() {
+            runOnUiThread { stopFineLocationUpdates() }
+        }
+
+        @JavascriptInterface
+        fun openGoogleMapsPlace(lat: Double, lon: Double, label: String) {
+            runOnUiThread {
+                val safeLabel = label.trim().ifEmpty { "Masjid" }
+                // Bias place search by name around lat,lon so Google Maps snaps to the exact listing
+                // (e.g. "Nuri Masjid" -> "Noori Masjid") instead of dropping a raw coordinate pin.
+                val geoUri = Uri.parse("geo:$lat,$lon?q=${Uri.encode(safeLabel)}")
+                val mapsIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                    setPackage("com.google.android.apps.maps")
+                }
+                if (mapsIntent.resolveActivity(packageManager) != null) {
+                    startActivity(mapsIntent)
+                    return@runOnUiThread
+                }
+                val webUri = Uri.parse(
+                    "https://www.google.com/maps/search/?api=1&query=${Uri.encode(safeLabel)}&center=$lat,$lon"
+                )
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, webUri)) }
+            }
         }
 
         @JavascriptInterface
@@ -499,7 +626,13 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        stopFineLocationUpdates()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        stopFineLocationUpdates()
         choreographer.removeFrameCallback(frameCallback)
         webView.destroy()
         super.onDestroy()
@@ -508,6 +641,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_LOCATION = 1001
         private const val REQ_NOTIF = 1002
+        private const val REQ_FINE_LOCATION = 1003
 
         // AGSL shader: custom blur, magnification, and edge refraction without SVG backdrop-filter artifacts
         private const val AGSL_LIQUID_WARP = """

@@ -2,7 +2,7 @@
 
 > **Disclaimer:** 100% vibecoded.
 
-A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaScript** with **zero external Gradle dependencies** and a **~1.22 MB** APK (including the full recited Adhan audio).
+A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaScript** with **zero external Gradle dependencies** and a **~1.23 MB** APK (including the full recited Adhan audio).
 
 <p align="center">
   <img src="docs/home.jpg" alt="Islam Times Today" width="180" />
@@ -14,8 +14,8 @@ A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaS
 
 ## Highlights
 
-- **Ultra-Light Footprint (~1.22 MB APK)**: Pure `android.app.Activity` + `WebView` with R8/ProGuard code and resource shrinking — zero Jetpack/Compose/Retrofit/Play Services bloat.
-- **Minimal Permissions & No Background Services**: Uses `INTERNET` and `ACCESS_COARSE_LOCATION` (approximate location only), plus alarm/notification permissions (`SCHEDULE_EXACT_ALARM`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`) only when you enable Azan alarms.
+- **Ultra-Light Footprint (~1.23 MB APK)**: Pure `android.app.Activity` + `WebView` with R8/ProGuard code and resource shrinking — zero Jetpack/Compose/Retrofit/Play Services bloat.
+- **Privacy-First Permissions & No Background Services**: Uses `INTERNET` and `ACCESS_COARSE_LOCATION` (approximate location only) on Home. `ACCESS_FINE_LOCATION` (precise GPS) is requested **only** on the Nearby Mosques page and stopped immediately when you leave it. Alarm/notification permissions are requested only when enabling Azan alarms.
 - **AMOLED Black & Gold UI**: Designed for OLED screens (`#000000` canvas with `#D4AF37` gold accents), Material 3 Expressive spring physics, live Hero progress hairline, and native haptic feedback.
 - **Smart Hero Hierarchy**:
   - Current prayer is the **Hero**; next prayer is the **Second Hero**.
@@ -24,6 +24,11 @@ A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaS
   - Keeps remaining prayers collapsed below the heroes.
   - Includes **Sunrise** (so you know when Fajr ends) and **Last Third of the Night (Tahajjud)**, calculated mathematically in JS from `Maghrib` to next `Fajr` with zero extra API calls.
 - **Compact Bottom Pill**: Narrow, taller floating capsule showing a live countdown until the current prayer ends (or until the next prayer starts). Tap to expand and view both the current prayer's end time and the next prayer's start time.
+- **Nearby Mosques Page (v1.2.0)**:
+  - Opened via the bottom-right mosque icon button (with a bottom-left return-to-home button).
+  - Queries **5 free no-signup sources in parallel** (ArcGIS World Geocoding, Photon, OpenStreetMap Overpass with 3 raced mirrors, Nominatim, and Wikipedia Geosearch) and streams results progressively with `localStorage` caching and lazy scrolling.
+  - Displays **ghost shimmer skeletons** while loading mosques and inline ghost placeholders until **OSRM** road distances load, showing clean **min–max distance ranges** (e.g. `1.4–2.0 km`) instead of single exact numbers.
+  - Shows Jamaat timings **only** when explicitly listed on OpenStreetMap, includes a **Street View** verification warning, and opens each mosque directly in **Google Maps** (biased by name around its coordinates).
 - **60-Day Offline Cache**: Fetches 3 calendar months from the Aladhan API and caches them compactly in `localStorage` for offline access.
 - **Flexible Location & Fiqh Settings**:
   - Automatic approximate location via Android `LocationManager` + manual city search via Open-Meteo Geocoding.

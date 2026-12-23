@@ -36,10 +36,27 @@
   let cache = loadCache();
   let lastScrollY = 0;
   let searchTimer = null;
+  let mosqueLoc = null;
+
+  const MOSQUES_CACHE_KEY = "noor_mosques_cache_v1";
+  const MOSQUES_PAGE_SIZE = 10;
+  let allMosquesData = [];
+  let renderedMosquesCount = 0;
+  let mosqueLazyObserver = null;
 
   const el = {
     todayView: document.getElementById("todayView"),
     alarmsView: document.getElementById("alarmsView"),
+    mosquesView: document.getElementById("mosquesView"),
+    openMosquesBtn: document.getElementById("openMosquesBtn"),
+    backFromMosquesBtn: document.getElementById("backFromMosquesBtn"),
+    refreshMosquesBtn: document.getElementById("refreshMosquesBtn"),
+    mosquesStatus: document.getElementById("mosquesStatus"),
+    mosquesStatusText: document.getElementById("mosquesStatusText"),
+    mosquesList: document.getElementById("mosquesList"),
+    precisePromptBanner: document.getElementById("precisePromptBanner"),
+    precisePromptText: document.getElementById("precisePromptText"),
+    enablePreciseBtn: document.getElementById("enablePreciseBtn"),
     cityTrigger: document.getElementById("cityTrigger"),
     cityLabel: document.getElementById("cityLabel"),
     statusBadge: document.getElementById("statusBadge"),
@@ -134,11 +151,22 @@
   function switchPage(page) {
     haptic("click");
     const showAlarms = page === "alarms";
-    el.todayView.hidden = showAlarms;
+    const showMosques = page === "mosques";
+    const showToday = !showAlarms && !showMosques;
+
+    el.todayView.hidden = !showToday;
     el.alarmsView.hidden = !showAlarms;
-    el.pillDock.classList.toggle("hidden-dock", showAlarms);
+    if (el.mosquesView) el.mosquesView.hidden = !showMosques;
+    if (el.openMosquesBtn) el.openMosquesBtn.hidden = !showToday;
+    el.pillDock.classList.toggle("hidden-dock", !showToday);
+
     window.scrollTo({ top: 0, behavior: "instant" });
     if (showAlarms) renderAlarmsPage();
+    if (showMosques) {
+      openMosquesPage();
+    } else if (Bridge && typeof Bridge.stopPreciseLocation === "function") {
+      Bridge.stopPreciseLocation();
+    }
   }
 
   window.__setSafeInsets = function (topDp, bottomDp) {
@@ -166,6 +194,586 @@
   window.__onAlarmPermissionsChanged = function () {
     refreshAlarmPermissionUI();
   };
+
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function fetchWithTimeout(url, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 5000);
+    return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+  }
+
+  function loadMosquesCache(lat, lon) {
+    try {
+      const raw = localStorage.getItem(MOSQUES_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+      if (parsed && parsed.key === key && Array.isArray(parsed.list)) return parsed.list;
+    } catch (_) {}
+    return null;
+  }
+
+  function saveMosquesCache(lat, lon, list) {
+    try {
+      localStorage.setItem(
+        MOSQUES_CACHE_KEY,
+        JSON.stringify({ key: `${lat.toFixed(2)},${lon.toFixed(2)}`, at: Date.now(), list: list.slice(0, 50) })
+      );
+    } catch (_) {}
+  }
+
+  window.__onMapPreciseLocation = function (loc) {
+    if (!loc || typeof loc.lat !== "number" || typeof loc.lon !== "number") return;
+    mosqueLoc = { lat: loc.lat, lon: loc.lon };
+    if (el.precisePromptBanner) el.precisePromptBanner.hidden = true;
+    fetchNearbyMosques(loc.lat, loc.lon);
+  };
+
+  window.__onMapPreciseError = function (msg) {
+    if (el.precisePromptText && msg) {
+      el.precisePromptText.textContent = msg;
+    }
+  };
+
+  function openMosquesPage() {
+    const startLat = (mosqueLoc && mosqueLoc.lat) || prefs.lat;
+    const startLon = (mosqueLoc && mosqueLoc.lon) || prefs.lon;
+
+    const hasFine = Bridge && typeof Bridge.hasPreciseLocation === "function" && Bridge.hasPreciseLocation();
+    if (el.precisePromptBanner) {
+      el.precisePromptBanner.hidden = Boolean(hasFine);
+    }
+
+    const cached = loadMosquesCache(startLat, startLon);
+    if (cached && cached.length > 0) {
+      renderMosquesList(cached);
+    } else {
+      renderMosqueGhosts(5);
+    }
+
+    if (hasFine && Bridge && typeof Bridge.requestPreciseLocation === "function") {
+      setMosquesStatus("Locking precise GPS...");
+      Bridge.requestPreciseLocation();
+    } else {
+      fetchNearbyMosques(startLat, startLon);
+    }
+  }
+
+  function renderMosqueGhosts(count) {
+    if (!el.mosquesList) return;
+    disconnectMosqueObserver();
+    const cards = [];
+    for (let i = 0; i < (count || 5); i++) {
+      const card = document.createElement("div");
+      card.className = "ghost-card";
+      card.setAttribute("aria-hidden", "true");
+
+      const info = document.createElement("div");
+      info.className = "ghost-info";
+
+      const title = document.createElement("div");
+      title.className = "ghost-block ghost-title";
+      const meta = document.createElement("div");
+      meta.className = "ghost-block ghost-meta";
+      const sub = document.createElement("div");
+      sub.className = "ghost-block ghost-sub";
+      info.append(title, meta, sub);
+
+      const pill = document.createElement("div");
+      pill.className = "ghost-block ghost-pill";
+
+      card.append(info, pill);
+      cards.push(card);
+    }
+    el.mosquesList.replaceChildren(...cards);
+  }
+
+  function setMosquesStatus(text) {
+    if (!el.mosquesStatus) return;
+    el.mosquesStatus.hidden = !text;
+    el.mosquesStatusText.textContent = text || "";
+  }
+
+  async function fetchFromArcGIS(lat, lon) {
+    const terms = ["mosque", "masjid"];
+    const found = [];
+    await Promise.all(
+      terms.map(async (q) => {
+        try {
+          const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&singleLine=${encodeURIComponent(
+            q
+          )}&location=${encodeURIComponent(`${lon},${lat}`)}&maxLocations=25&outFields=PlaceName,Place_addr`;
+          const res = await fetchWithTimeout(url, 4500);
+          if (!res.ok) return;
+          const json = await res.json();
+          const candidates = Array.isArray(json.candidates) ? json.candidates : [];
+          for (const c of candidates) {
+            const loc = c.location;
+            if (!loc || typeof loc.y !== "number" || typeof loc.x !== "number") continue;
+            const dist = haversineMeters(lat, lon, loc.y, loc.x);
+            if (dist > 15000) continue;
+            const attrs = c.attributes || {};
+            found.push({
+              id: `arc-${loc.y.toFixed(4)},${loc.x.toFixed(4)}`,
+              name: attrs.PlaceName || (c.address ? c.address.split(",")[0] : "Masjid"),
+              addr: attrs.Place_addr || "",
+              source: "ArcGIS",
+              lat: loc.y,
+              lon: loc.x
+            });
+          }
+        } catch (_) {}
+      })
+    );
+    return found;
+  }
+
+  function extractOsmJamaatTimings(tags) {
+    if (!tags || typeof tags !== "object") return null;
+    const map = {};
+    const lookups = {
+      Fajr: ["jamaat:fajr", "iqama:fajr", "iqamah:fajr", "prayer:fajr", "fajr"],
+      Dhuhr: ["jamaat:dhuhr", "iqama:dhuhr", "iqamah:dhuhr", "prayer:dhuhr", "dhuhr"],
+      Asr: ["jamaat:asr", "iqama:asr", "iqamah:asr", "prayer:asr", "asr"],
+      Maghrib: ["jamaat:maghrib", "iqama:maghrib", "iqamah:maghrib", "prayer:maghrib", "maghrib"],
+      Isha: ["jamaat:isha", "iqama:isha", "iqamah:isha", "prayer:isha", "isha"]
+    };
+    for (const [prayer, keys] of Object.entries(lookups)) {
+      for (const k of keys) {
+        const val = tags[k];
+        if (typeof val === "string" && /\d{1,2}:\d{2}/.test(val)) {
+          map[prayer] = val.trim();
+          break;
+        }
+      }
+    }
+    return Object.keys(map).length > 0 ? map : null;
+  }
+
+  async function fetchFromOverpass(lat, lon) {
+    const query = `[out:json][timeout:10];(nwr(around:12000,${lat},${lon})["amenity"="place_of_worship"]["religion"="muslim"];nwr(around:12000,${lat},${lon})["building"="mosque"];nwr(around:12000,${lat},${lon})["amenity"="place_of_worship"]["name"~"masjid|mosque|jama|idgah|dargah|markaz|madrassa",i];);out center 50;`;
+    const endpoints = [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ];
+
+    try {
+      const json = await Promise.any(
+        endpoints.map(async (base) => {
+          const res = await fetchWithTimeout(`${base}?data=${encodeURIComponent(query)}`, 6000);
+          if (!res.ok) throw new Error("fail");
+          const data = await res.json();
+          if (!Array.isArray(data.elements)) throw new Error("empty");
+          return data;
+        })
+      );
+      return json.elements
+        .map((item) => {
+          const mLat = item.lat != null ? item.lat : item.center && item.center.lat;
+          const mLon = item.lon != null ? item.lon : item.center && item.center.lon;
+          if (mLat == null || mLon == null) return null;
+          const tags = item.tags || {};
+          return {
+            id: `ov-${item.type}-${item.id}`,
+            name: tags.name || tags["name:en"] || tags["name:hi"] || tags["name:ur"] || "Masjid",
+            addr: tags["addr:street"] || tags["addr:suburb"] || "",
+            source: "OSM",
+            jamaat: extractOsmJamaatTimings(tags),
+            lat: Number(mLat),
+            lon: Number(mLon)
+          };
+        })
+        .filter(Boolean);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function fetchFromPhoton(lat, lon) {
+    const terms = ["masjid", "mosque", "jama masjid", "idgah", "dargah"];
+    const found = [];
+    await Promise.all(
+      terms.map(async (q) => {
+        try {
+          const res = await fetchWithTimeout(
+            `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${encodeURIComponent(
+              lat
+            )}&lon=${encodeURIComponent(lon)}&limit=20`,
+            4500
+          );
+          if (!res.ok) return;
+          const json = await res.json();
+          const features = Array.isArray(json.features) ? json.features : [];
+          for (const f of features) {
+            const coords = f.geometry && f.geometry.coordinates;
+            const props = f.properties || {};
+            if (!Array.isArray(coords) || coords.length < 2) continue;
+            const mLon = Number(coords[0]);
+            const mLat = Number(coords[1]);
+            if (haversineMeters(lat, lon, mLat, mLon) > 20000) continue;
+            found.push({
+              id: `ph-${props.osm_type || "n"}-${props.osm_id || `${mLat.toFixed(4)},${mLon.toFixed(4)}`}`,
+              name: props.name || "Masjid",
+              addr: [props.street, props.district, props.city].filter(Boolean).join(", "),
+              source: "Photon",
+              lat: mLat,
+              lon: mLon
+            });
+          }
+        } catch (_) {}
+      })
+    );
+    return found;
+  }
+
+  async function fetchFromNominatim(lat, lon) {
+    const d = 0.15;
+    const viewbox = `${lon - d},${lat + d},${lon + d},${lat - d}`;
+    const terms = ["masjid", "mosque"];
+    const found = [];
+    await Promise.all(
+      terms.map(async (q) => {
+        try {
+          const res = await fetchWithTimeout(
+            `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+              q
+            )}&format=jsonv2&limit=25&viewbox=${encodeURIComponent(viewbox)}&bounded=1`,
+            5000
+          );
+          if (!res.ok) return;
+          const list = await res.json();
+          if (!Array.isArray(list)) return;
+          for (const item of list) {
+            const mLat = parseFloat(item.lat);
+            const mLon = parseFloat(item.lon);
+            if (Number.isNaN(mLat) || Number.isNaN(mLon)) continue;
+            found.push({
+              id: `nom-${item.place_id}`,
+              name: item.name || (item.display_name ? item.display_name.split(",")[0] : "Masjid"),
+              addr: "",
+              source: "Nominatim",
+              lat: mLat,
+              lon: mLon
+            });
+          }
+        } catch (_) {}
+      })
+    );
+    return found;
+  }
+
+  async function fetchFromWikipedia(lat, lon) {
+    try {
+      const url = `https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${encodeURIComponent(
+        `${lat}|${lon}`
+      )}&gsradius=10000&gslimit=30&format=json&origin=*`;
+      const res = await fetchWithTimeout(url, 4500);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const pages = (json.query && json.query.geosearch) || [];
+      return pages
+        .filter((p) => /masjid|mosque|idgah|dargah|jama|imambara/i.test(p.title || ""))
+        .map((p) => ({
+          id: `wp-${p.pageid}`,
+          name: p.title,
+          addr: "",
+          source: "Wikipedia",
+          lat: p.lat,
+          lon: p.lon
+        }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function deduplicateMosques(items, userLat, userLon) {
+    const sourceRank = { OSM: 4, Photon: 3, Nominatim: 2, ArcGIS: 1, Wikipedia: 0 };
+    const unique = [];
+    for (const m of items) {
+      const dist = haversineMeters(userLat, userLon, m.lat, m.lon);
+      const dupIdx = unique.findIndex((u) => haversineMeters(u.lat, u.lon, m.lat, m.lon) < 55);
+      if (dupIdx === -1) {
+        unique.push({
+          ...m,
+          distanceMeters: Math.round(dist),
+          roadMeters: null,
+          minMeters: null,
+          maxMeters: null
+        });
+      } else {
+        const existing = unique[dupIdx];
+        const newRank = sourceRank[m.source] || 0;
+        const oldRank = sourceRank[existing.source] || 0;
+        // Prefer OSM exact pin & preserve any real Jamaat timings from either source
+        if (newRank > oldRank || (m.jamaat && !existing.jamaat)) {
+          const d = Math.round(newRank > oldRank ? dist : existing.distanceMeters);
+          unique[dupIdx] = {
+            ...existing,
+            ...(newRank > oldRank ? m : {}),
+            jamaat: existing.jamaat || m.jamaat || null,
+            distanceMeters: d,
+            roadMeters: existing.roadMeters || null,
+            minMeters: existing.minMeters || null,
+            maxMeters: existing.maxMeters || null
+          };
+        }
+      }
+    }
+    return unique.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 50);
+  }
+
+  function formatDistanceRange(m) {
+    if (m.minMeters == null || m.maxMeters == null) return null;
+    const minM = Math.max(0, m.minMeters);
+    const maxM = Math.max(minM, m.maxMeters);
+    if (maxM < 1000) {
+      const lo = Math.max(50, Math.round(minM / 50) * 50);
+      const hi = Math.max(lo + 50, Math.round(maxM / 50) * 50);
+      return `${lo}–${hi} m`;
+    }
+    const loKm = (minM / 1000).toFixed(1);
+    const hiKm = (maxM / 1000).toFixed(1);
+    if (loKm === hiKm) {
+      const bumped = (parseFloat(hiKm) + 0.1).toFixed(1);
+      return `${loKm}–${bumped} km`;
+    }
+    return `${loKm}–${hiKm} km`;
+  }
+
+  async function enrichWithRoadDistances(userLat, userLon, mosques) {
+    if (!mosques.length) return mosques;
+    // OSRM public table API returns real road distances for up to 25 mosques in one request
+    const batch = mosques.slice(0, 25);
+    const coords = [`${userLon},${userLat}`, ...batch.map((m) => `${m.lon},${m.lat}`)].join(";");
+    const url = `https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance`;
+    try {
+      const res = await fetchWithTimeout(url, 4500);
+      if (!res.ok) return mosques.map((m) => ({ ...m, roadChecked: true }));
+      const json = await res.json();
+      const row = json && Array.isArray(json.distances) && json.distances[0];
+      if (!Array.isArray(row) || row.length < batch.length + 1) {
+        return mosques.map((m) => ({ ...m, roadChecked: true }));
+      }
+
+      const updated = mosques.map((m, idx) => {
+        if (idx < batch.length && typeof row[idx + 1] === "number" && row[idx + 1] > 0) {
+          const straight = m.distanceMeters;
+          const road = Math.round(row[idx + 1]);
+          return {
+            ...m,
+            distanceMeters: Math.round((straight + road) / 2),
+            roadMeters: road,
+            minMeters: Math.min(straight, road),
+            maxMeters: Math.max(straight, road),
+            roadChecked: true
+          };
+        }
+        return { ...m, roadChecked: true };
+      });
+      return updated.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    } catch (_) {
+      return mosques.map((m) => ({ ...m, roadChecked: true }));
+    }
+  }
+
+  function createMosqueCard(m, now) {
+    const card = document.createElement("div");
+    card.className = "mosque-list-card";
+
+    const head = document.createElement("div");
+    head.className = "mosque-card-head";
+
+    const info = document.createElement("div");
+    info.className = "mosque-card-info";
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "mosque-name";
+    nameEl.textContent = m.name;
+
+    const distLabel = formatDistanceRange(m);
+    const metaEl = document.createElement("div");
+    metaEl.className = "mosque-meta";
+    if (distLabel) {
+      metaEl.textContent = `${distLabel} · ${m.source || "OSM"}`;
+    } else if (!m.roadChecked) {
+      const ghost = document.createElement("span");
+      ghost.className = "ghost-block ghost-inline-dist";
+      ghost.setAttribute("aria-hidden", "true");
+      metaEl.append(ghost, ` · ${m.source || "OSM"}`);
+    } else {
+      metaEl.textContent = m.source || "OSM";
+    }
+
+    info.append(nameEl, metaEl);
+    if (m.addr) {
+      const subEl = document.createElement("div");
+      subEl.className = "mosque-sub";
+      subEl.textContent = m.addr;
+      info.append(subEl);
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "directions-btn";
+    btn.textContent = "Google Maps";
+    btn.addEventListener("click", () => {
+      haptic("confirm");
+      if (Bridge && typeof Bridge.openGoogleMapsPlace === "function") {
+        Bridge.openGoogleMapsPlace(m.lat, m.lon, m.name || "Masjid");
+      }
+    });
+
+    head.append(info, btn);
+    card.append(head);
+
+    // Only show Jamaat timings if the mosque explicitly provides them
+    if (m.jamaat && typeof m.jamaat === "object") {
+      const available = Core.PRAYER_ORDER.filter((p) => m.jamaat[p]);
+      if (available.length > 0) {
+        const grid = document.createElement("div");
+        grid.className = "mosque-timings";
+        for (const pName of available) {
+          const slot = document.createElement("div");
+          slot.className = "mosque-slot";
+          const sn = document.createElement("div");
+          sn.className = "mosque-slot-name";
+          sn.textContent = pName;
+          const st = document.createElement("div");
+          st.className = "mosque-slot-time";
+          const ms = Core.parseAladhanTime(m.jamaat[pName], now);
+          st.textContent = ms != null ? Core.formatTime(ms, prefs.use24h) : m.jamaat[pName];
+          slot.append(sn, st);
+          grid.append(slot);
+        }
+        const note = document.createElement("div");
+        note.className = "mosque-sub";
+        note.textContent = "Jamaat timings (listed on OpenStreetMap)";
+        card.append(grid, note);
+      }
+    }
+
+    return card;
+  }
+
+  function disconnectMosqueObserver() {
+    if (mosqueLazyObserver) {
+      mosqueLazyObserver.disconnect();
+      mosqueLazyObserver = null;
+    }
+  }
+
+  function appendNextMosquesBatch() {
+    if (!el.mosquesList) return;
+    const oldSentinel = el.mosquesList.querySelector(".mosque-sentinel");
+    if (oldSentinel) oldSentinel.remove();
+
+    const now = new Date();
+    const slice = allMosquesData.slice(renderedMosquesCount, renderedMosquesCount + MOSQUES_PAGE_SIZE);
+    for (const m of slice) {
+      el.mosquesList.appendChild(createMosqueCard(m, now));
+    }
+    renderedMosquesCount += slice.length;
+
+    disconnectMosqueObserver();
+    if (renderedMosquesCount < allMosquesData.length) {
+      const sentinel = document.createElement("button");
+      sentinel.type = "button";
+      sentinel.className = "map-tool-pill mosque-sentinel";
+      sentinel.textContent = `Load more (${allMosquesData.length - renderedMosquesCount} left)`;
+      sentinel.addEventListener("click", appendNextMosquesBatch);
+      el.mosquesList.appendChild(sentinel);
+
+      if (typeof IntersectionObserver === "function") {
+        mosqueLazyObserver = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+              appendNextMosquesBatch();
+            }
+          },
+          { rootMargin: "180px" }
+        );
+        mosqueLazyObserver.observe(sentinel);
+      }
+    }
+  }
+
+  function renderMosquesList(mosques) {
+    if (!el.mosquesList) return;
+    disconnectMosqueObserver();
+    allMosquesData = Array.isArray(mosques) ? mosques : [];
+    renderedMosquesCount = 0;
+
+    if (!allMosquesData.length) {
+      const empty = document.createElement("div");
+      empty.className = "mosques-empty";
+      empty.textContent = "No mosques found nearby. Try Refresh or update to precise GPS.";
+      el.mosquesList.replaceChildren(empty);
+      return;
+    }
+
+    el.mosquesList.replaceChildren();
+    appendNextMosquesBatch();
+  }
+
+  async function fetchNearbyMosques(lat, lon) {
+    if (allMosquesData.length === 0) {
+      renderMosqueGhosts(5);
+    }
+    setMosquesStatus("Searching 5 free sources...");
+    const bag = [];
+    let completed = 0;
+
+    const tasks = [
+      fetchFromArcGIS(lat, lon),
+      fetchFromPhoton(lat, lon),
+      fetchFromOverpass(lat, lon),
+      fetchFromNominatim(lat, lon),
+      fetchFromWikipedia(lat, lon)
+    ];
+
+    // Stream results progressively as soon as each source responds
+    await Promise.all(
+      tasks.map((p) =>
+        p
+          .then((list) => {
+            completed++;
+            if (Array.isArray(list) && list.length > 0) {
+              bag.push(...list);
+              const deduped = deduplicateMosques(bag, lat, lon);
+              renderMosquesList(deduped);
+              saveMosquesCache(lat, lon, deduped);
+              setMosquesStatus(`Found ${deduped.length} mosques (${completed}/${tasks.length} sources)`);
+            }
+          })
+          .catch(() => {
+            completed++;
+          })
+      )
+    );
+
+    let finalList = deduplicateMosques(bag, lat, lon);
+    renderMosquesList(finalList);
+    if (finalList.length > 0) {
+      setMosquesStatus(`${finalList.length} mosques · updating road distances...`);
+      finalList = await enrichWithRoadDistances(lat, lon, finalList);
+      renderMosquesList(finalList);
+      saveMosquesCache(lat, lon, finalList);
+    }
+    setMosquesStatus(finalList.length > 0 ? `${finalList.length} mosques nearby` : "No mosques found");
+  }
 
   function countCachedAhead(daysMap, now) {
     let count = 0;
@@ -570,6 +1178,29 @@
     el.cityTrigger.addEventListener("click", openSheet);
     el.openAlarmsBtn.addEventListener("click", () => switchPage("alarms"));
     el.backTodayBtn.addEventListener("click", () => switchPage("today"));
+
+    if (el.openMosquesBtn) {
+      el.openMosquesBtn.addEventListener("click", () => switchPage("mosques"));
+    }
+    if (el.backFromMosquesBtn) {
+      el.backFromMosquesBtn.addEventListener("click", () => switchPage("today"));
+    }
+    if (el.enablePreciseBtn) {
+      el.enablePreciseBtn.addEventListener("click", () => {
+        haptic("confirm");
+        if (Bridge && typeof Bridge.requestPreciseLocation === "function") {
+          Bridge.requestPreciseLocation();
+        }
+      });
+    }
+    if (el.refreshMosquesBtn) {
+      el.refreshMosquesBtn.addEventListener("click", () => {
+        haptic("tick");
+        const lat = (mosqueLoc && mosqueLoc.lat) || prefs.lat;
+        const lon = (mosqueLoc && mosqueLoc.lon) || prefs.lon;
+        fetchNearbyMosques(lat, lon);
+      });
+    }
 
     el.sheetClose.addEventListener("click", closeSheet);
     el.sheetBackdrop.addEventListener("click", (e) => {
