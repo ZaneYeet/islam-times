@@ -50,6 +50,7 @@ body {
 .app-shell {
   position: relative;
   z-index: 1;
+  min-height: 100vh;
   min-height: 100dvh;
   max-width: 520px;
   margin: 0 auto;

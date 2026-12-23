@@ -101,10 +101,39 @@
     testAzanStatus: document.getElementById("testAzanStatus")
   };
 
+  function cloneDefaultPrefs() {
+    return JSON.parse(JSON.stringify(DEFAULT_PREFS));
+  }
+
+  function setChildren(parent, nodes) {
+    if (!parent) return;
+    parent.textContent = "";
+    if (!nodes) return;
+    for (let i = 0; i < nodes.length; i++) {
+      parent.appendChild(nodes[i]);
+    }
+  }
+
+  function firstSuccess(promises) {
+    return new Promise((resolve, reject) => {
+      let remaining = promises.length;
+      if (remaining === 0) {
+        reject(new Error("empty"));
+        return;
+      }
+      for (let i = 0; i < promises.length; i++) {
+        Promise.resolve(promises[i]).then(resolve, () => {
+          remaining--;
+          if (remaining === 0) reject(new Error("all failed"));
+        });
+      }
+    });
+  }
+
   function loadPrefs() {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
-      if (!raw) return structuredClone(DEFAULT_PREFS);
+      if (!raw) return cloneDefaultPrefs();
       const parsed = JSON.parse(raw);
       return {
         ...DEFAULT_PREFS,
@@ -113,7 +142,7 @@
         customTimes: { ...DEFAULT_PREFS.customTimes, ...(parsed.customTimes || {}) }
       };
     } catch (_) {
-      return structuredClone(DEFAULT_PREFS);
+      return cloneDefaultPrefs();
     }
   }
 
@@ -209,6 +238,9 @@
   }
 
   function fetchWithTimeout(url, timeoutMs) {
+    if (typeof AbortController !== "function") {
+      return fetch(url);
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs || 5000);
     return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
@@ -297,7 +329,7 @@
       card.append(info, pill);
       cards.push(card);
     }
-    el.mosquesList.replaceChildren(...cards);
+    setChildren(el.mosquesList, cards);
   }
 
   function setMosquesStatus(text) {
@@ -371,7 +403,7 @@
     ];
 
     try {
-      const json = await Promise.any(
+      const json = await firstSuccess(
         endpoints.map(async (base) => {
           const res = await fetchWithTimeout(`${base}?data=${encodeURIComponent(query)}`, 6000);
           if (!res.ok) throw new Error("fail");
@@ -720,11 +752,11 @@
       const empty = document.createElement("div");
       empty.className = "mosques-empty";
       empty.textContent = "No mosques found nearby. Try Refresh or update to precise GPS.";
-      el.mosquesList.replaceChildren(empty);
+      setChildren(el.mosquesList, [empty]);
       return;
     }
 
-    el.mosquesList.replaceChildren();
+    setChildren(el.mosquesList, []);
     appendNextMosquesBatch();
   }
 
@@ -891,8 +923,9 @@
     el.secondHeroName.textContent = state.secondHero.name;
     el.secondHeroTime.textContent = Core.formatTime(state.secondHero.timeMs, prefs.use24h);
 
-    el.drawerInner.replaceChildren(
-      ...state.collapsedItems.map((item) => {
+    setChildren(
+      el.drawerInner,
+      state.collapsedItems.map((item) => {
         const isSpecial = item.key === "Sunrise" || item.key === "LastThird";
         const row = document.createElement("div");
         row.className = `prayer-row ${isSpecial ? "special" : ""}`;
@@ -1006,8 +1039,9 @@
 
     refreshAlarmPermissionUI();
 
-    el.alarmList.replaceChildren(
-      ...Core.PRAYER_ORDER.map((name) => {
+    setChildren(
+      el.alarmList,
+      Core.PRAYER_ORDER.map((name) => {
         const enabled = Boolean(prefs.alarms[name]);
         const customVal = (prefs.customTimes && prefs.customTimes[name]) || "";
         const isCustom = customVal.length > 0;
@@ -1132,8 +1166,9 @@
       );
       const data = await res.json();
       const list = Array.isArray(data.results) ? data.results : [];
-      el.cityResults.replaceChildren(
-        ...list.map((c) => {
+      setChildren(
+        el.cityResults,
+        list.map((c) => {
           const btn = document.createElement("button");
           btn.className = "city-option";
           btn.type = "button";
