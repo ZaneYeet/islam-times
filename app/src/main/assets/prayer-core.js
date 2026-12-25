@@ -245,6 +245,37 @@
     return pruned;
   }
 
+  const KAABA_LAT = 21.4225;
+  const KAABA_LON = 39.8262;
+
+  function toRad(deg) {
+    return (deg * Math.PI) / 180;
+  }
+
+  function toDeg(rad) {
+    return (rad * 180) / Math.PI;
+  }
+
+  function computeQiblaBearing(lat, lon) {
+    const phi1 = toRad(lat);
+    const phi2 = toRad(KAABA_LAT);
+    const dLam = toRad(KAABA_LON - lon);
+    const y = Math.sin(dLam);
+    const x = Math.cos(phi1) * Math.tan(phi2) - Math.sin(phi1) * Math.cos(dLam);
+    const brng = (toDeg(Math.atan2(y, x)) + 360) % 360;
+    return brng;
+  }
+
+  function computeKaabaDistanceKm(lat, lon) {
+    const R = 6371;
+    const dLat = toRad(KAABA_LAT - lat);
+    const dLon = toRad(KAABA_LON - lon);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat)) * Math.cos(toRad(KAABA_LAT)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
   const api = {
     METHODS,
     SCHOOLS,
@@ -257,7 +288,9 @@
     buildDayTimestamps,
     resolvePrayerViewState,
     compactAladhanMonth,
-    pruneOldDays
+    pruneOldDays,
+    computeQiblaBearing,
+    computeKaabaDistanceKm
   };
 
   if (typeof module !== "undefined" && module.exports) {

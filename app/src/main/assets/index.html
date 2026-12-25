@@ -124,21 +124,132 @@
         </svg>
       </button>
     </section>
+
+    <!-- QIBLA FINDER PAGE -->
+    <section id="qiblaView" class="page-view" hidden>
+      <header class="top-bar mosques-header">
+        <h2 class="page-title">Qibla Finder</h2>
+        <span id="qiblaCityBadge" class="badge-subtle">--</span>
+      </header>
+
+      <div class="qibla-stage">
+        <div id="qiblaStatusPill" class="qibla-status-pill">Calibrating compass...</div>
+
+        <div class="qibla-compass-wrap">
+          <div class="qibla-top-notch" aria-hidden="true"></div>
+          <div class="qibla-outer-bezel" aria-hidden="true"></div>
+          <div id="qiblaDial" class="qibla-dial" aria-label="Qibla compass dial">
+            <!-- Kiswah silk weave & precision degree dial -->
+            <svg class="qibla-svg-dial" viewBox="0 0 300 300" aria-hidden="true">
+              <defs>
+                <linearGradient id="kiswahGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f2dc8c"/>
+                  <stop offset="50%" stop-color="#d4af37"/>
+                  <stop offset="100%" stop-color="#a67e1e"/>
+                </linearGradient>
+                <linearGradient id="kiswahSilver" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="rgba(232,235,240,0.48)"/>
+                  <stop offset="100%" stop-color="rgba(180,185,195,0.18)"/>
+                </linearGradient>
+              </defs>
+              <!-- Outer gold Hizam double band -->
+              <circle cx="150" cy="150" r="142" fill="none" stroke="url(#kiswahGold)" stroke-width="1.2" opacity="0.55"/>
+              <circle cx="150" cy="150" r="134" fill="none" stroke="url(#kiswahSilver)" stroke-width="0.9" stroke-dasharray="3 5"/>
+              <circle cx="150" cy="150" r="106" fill="none" stroke="url(#kiswahGold)" stroke-width="1.1" opacity="0.32"/>
+              <circle cx="150" cy="150" r="100" fill="none" stroke="url(#kiswahSilver)" stroke-width="0.6" opacity="0.28"/>
+              <!-- Ornate 8-point subtle Islamic star geometry -->
+              <polygon points="150,58 176,124 242,150 176,176 150,242 124,176 58,150 124,124"
+                       fill="none" stroke="url(#kiswahGold)" stroke-width="0.8" opacity="0.18"/>
+              <polygon points="150,64 176,124 236,150 176,176 150,236 124,176 64,150 124,124"
+                       fill="none" stroke="url(#kiswahSilver)" stroke-width="0.7" opacity="0.16"
+                       transform="rotate(45 150 150)"/>
+              <!-- Cardinal ticks -->
+              <line x1="150" y1="8" x2="150" y2="22" stroke="url(#kiswahGold)" stroke-width="2.4" stroke-linecap="round"/>
+              <line x1="150" y1="278" x2="150" y2="292" stroke="url(#kiswahSilver)" stroke-width="1.6" stroke-linecap="round"/>
+              <line x1="8" y1="150" x2="22" y2="150" stroke="url(#kiswahSilver)" stroke-width="1.6" stroke-linecap="round"/>
+              <line x1="278" y1="150" x2="292" y2="150" stroke="url(#kiswahSilver)" stroke-width="1.6" stroke-linecap="round"/>
+              <!-- Intercardinal diamond ticks -->
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(30 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(60 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(120 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(150 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(210 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(240 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(300 150 150)"/>
+              <line x1="150" y1="12" x2="150" y2="20" stroke="url(#kiswahGold)" stroke-width="1.3" opacity="0.65" transform="rotate(330 150 150)"/>
+              <circle cx="150" cy="150" r="5" fill="#070707" stroke="url(#kiswahGold)" stroke-width="1.6"/>
+            </svg>
+
+            <span class="qibla-cardinal n">N</span>
+            <span class="qibla-cardinal e">E</span>
+            <span class="qibla-cardinal s">S</span>
+            <span class="qibla-cardinal w">W</span>
+
+            <div id="qiblaNeedle" class="qibla-needle" aria-hidden="true">
+              <!-- Miniature Kaaba with iconic Kiswah gold Hizam belt -->
+              <div class="qibla-kaaba-mark">
+                <span class="kaaba-hizam"></span>
+                <span class="kaaba-door"></span>
+              </div>
+              <div class="qibla-arrow-line"></div>
+            </div>
+          </div>
+          <div id="qiblaRing" class="qibla-ring" aria-hidden="true"></div>
+        </div>
+
+        <div class="qibla-readout">
+          <div id="qiblaBearingValue" class="qibla-bearing">--°</div>
+          <div id="qiblaDistanceValue" class="qibla-distance">-- km to Makkah</div>
+        </div>
+
+        <p id="qiblaHint" class="qibla-hint">Hold your phone flat and rotate until the gold pointer meets the top notch.</p>
+      </div>
+
+      <button id="backFromQiblaBtn" class="corner-fab bottom-left" type="button" aria-label="Return to home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"/>
+        </svg>
+      </button>
+    </section>
   </main>
 
-  <button id="openMosquesBtn" class="corner-fab bottom-right" type="button" aria-label="Nearby mosques">
-    <!-- Mosque dome & minarets icon -->
-    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 3c0 1.4 0 2 0 2"/>
-      <path d="M7 11c0-3.2 2.2-5.4 5-6 2.8.6 5 2.8 5 6"/>
-      <path d="M3 10v10M21 10v10"/>
-      <path d="M3 10l1.5-2L6 10"/>
-      <path d="M18 10l1.5-2L21 10"/>
-      <path d="M3 20h18"/>
-      <path d="M6 11h12v9H6z"/>
-      <path d="M10.2 20v-3.5a1.8 1.8 0 0 1 3.6 0V20"/>
-    </svg>
-  </button>
+  <!-- Material 3 Expressive FAB Menu -->
+  <div id="fabMenuScrim" class="fab-scrim" hidden aria-hidden="true"></div>
+  <div id="fabMenuRoot" class="fab-menu-root">
+    <div id="fabMenuItems" class="fab-menu-items" aria-hidden="true">
+      <button id="fabQiblaBtn" class="fab-menu-item" type="button" aria-label="Open Qibla Finder">
+        <span class="fab-menu-label">Qibla</span>
+        <span class="fab-menu-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
+          </svg>
+        </span>
+      </button>
+      <button id="fabMosquesBtn" class="fab-menu-item" type="button" aria-label="Open Nearby Mosques">
+        <span class="fab-menu-label">Masjid</span>
+        <span class="fab-menu-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v2"/>
+            <path d="M7 11c0-3.2 2.2-5.4 5-6 2.8.6 5 2.8 5 6"/>
+            <path d="M3 10v10M21 10v10"/>
+            <path d="M3 10l1.5-2L6 10"/>
+            <path d="M18 10l1.5-2L21 10"/>
+            <path d="M3 20h18"/>
+            <path d="M6 11h12v9H6z"/>
+            <path d="M10.2 20v-3.5a1.8 1.8 0 0 1 3.6 0V20"/>
+          </svg>
+        </span>
+      </button>
+    </div>
+
+    <button id="fabMenuToggle" class="fab-expressive-toggle" type="button" aria-expanded="false" aria-label="Open tools menu">
+      <svg class="fab-toggle-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="12" y1="5" x2="12" y2="19"/>
+        <line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+    </button>
+  </div>
 
   <div id="pillDock" class="pill-dock">
     <button id="bottomPill" class="liquid-pill" type="button" aria-expanded="false">

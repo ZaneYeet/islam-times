@@ -24,8 +24,12 @@ A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaS
   - Keeps remaining prayers collapsed below the heroes.
   - Includes **Sunrise** (so you know when Fajr ends) and **Last Third of the Night (Tahajjud)**, calculated mathematically in JS from `Maghrib` to next `Fajr` with zero extra API calls.
 - **Compact Bottom Pill**: Narrow, taller floating capsule showing a live countdown until the current prayer ends (or until the next prayer starts). Tap to expand and view both the current prayer's end time and the next prayer's start time.
+- **Material 3 Expressive FAB Menu & Kiswah Qibla Finder (v1.2.4)**:
+  - Bottom-right `56dp` rounded-square FAB morphs into a circle on tap and spawns two staggered pill actions: **Masjid** and **Qibla**.
+  - **100% Offline Qibla Compass**: great-circle bearing and distance to Makkah calculated in JS with live Android `SensorManager` tracking (active only on the Qibla page), smooth shortest-angle rotation, and one-shot haptic alignment feedback (±5°).
+  - Styled after the **Kiswah** (Kaaba covering cloth): jet-black silk weave, gold Hizam & silver-wire embroidery rings, 8-point geometric accents, a miniature Kaaba pointer with gold belt and door, and a soft breathing gold glow when aligned.
 - **Nearby Mosques Page (v1.2.0)**:
-  - Opened via the bottom-right mosque icon button (with a bottom-left return-to-home button).
+  - Opened from the bottom-right FAB menu (with a bottom-left return-to-home button).
   - Queries **5 free no-signup sources in parallel** (ArcGIS World Geocoding, Photon, OpenStreetMap Overpass with 3 raced mirrors, Nominatim, and Wikipedia Geosearch) and streams results progressively with `localStorage` caching and lazy scrolling.
   - Displays **ghost shimmer skeletons** while loading mosques and inline ghost placeholders until **OSRM** road distances load, showing clean **min–max distance ranges** (e.g. `1.4–2.0 km`) instead of single exact numbers.
   - Shows Jamaat timings **only** when explicitly listed on OpenStreetMap, includes a **Street View** verification warning, and opens each mosque directly in **Google Maps** (biased by name around its coordinates).

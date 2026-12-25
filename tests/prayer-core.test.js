@@ -92,4 +92,19 @@ function at(y, m, d, h, min) {
   assert.ok(pruned["2026-12-05"]);
 }
 
-console.log("All 6 Noor prayer-core test suites passed.");
+// 7. Qibla bearing & Kaaba distance verification
+{
+  const delhi = Core.computeQiblaBearing(28.6139, 77.2090);
+  assert.ok(delhi > 263 && delhi < 270, `Expected Delhi Qibla ~266°, got ${delhi}`);
+
+  const london = Core.computeQiblaBearing(51.5074, -0.1278);
+  assert.ok(london > 116 && london < 122, `Expected London Qibla ~119°, got ${london}`);
+
+  const nyc = Core.computeQiblaBearing(40.7128, -74.0060);
+  assert.ok(nyc > 56 && nyc < 62, `Expected NYC Qibla ~58°, got ${nyc}`);
+
+  const distDelhi = Core.computeKaabaDistanceKm(28.6139, 77.2090);
+  assert.ok(distDelhi > 3700 && distDelhi < 3950, `Expected Delhi->Makkah ~3830 km, got ${distDelhi}`);
+}
+
+console.log("All 7 Noor prayer-core test suites passed.");

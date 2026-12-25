@@ -11,6 +11,10 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
@@ -48,6 +52,59 @@ class MainActivity : Activity() {
     private var targetTouchStrength = 0f
     private var fineLocationCancel: CancellationSignal? = null
     private var fineLocationListener: LocationListener? = null
+    private var sensorManager: SensorManager? = null
+    private var compassActive = false
+    private val accelValues = FloatArray(3)
+    private val magnetValues = FloatArray(3)
+    private var hasAccel = false
+    private var hasMagnet = false
+    private var lastCompassPushMs = 0L
+
+    private val compassListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!compassActive) return
+            val now = System.currentTimeMillis()
+            if (now - lastCompassPushMs < 32L) return // ~30fps cap for smooth battery-friendly motion
+
+            var azimuthDeg: Float? = null
+            when (event.sensor.type) {
+                Sensor.TYPE_ROTATION_VECTOR -> {
+                    val rot = FloatArray(9)
+                    val orient = FloatArray(3)
+                    SensorManager.getRotationMatrixFromVector(rot, event.values)
+                    SensorManager.getOrientation(rot, orient)
+                    azimuthDeg = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0).toFloat()
+                }
+                Sensor.TYPE_ACCELEROMETER -> {
+                    System.arraycopy(event.values, 0, accelValues, 0, 3)
+                    hasAccel = true
+                }
+                Sensor.TYPE_MAGNETIC_FIELD -> {
+                    System.arraycopy(event.values, 0, magnetValues, 0, 3)
+                    hasMagnet = true
+                }
+            }
+
+            if (azimuthDeg == null && hasAccel && hasMagnet) {
+                val rot = FloatArray(9)
+                val orient = FloatArray(3)
+                if (SensorManager.getRotationMatrix(rot, null, accelValues, magnetValues)) {
+                    SensorManager.getOrientation(rot, orient)
+                    azimuthDeg = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0).toFloat()
+                }
+            }
+
+            if (azimuthDeg != null) {
+                lastCompassPushMs = now
+                val heading = azimuthDeg
+                runOnUiThread {
+                    webView.evaluateJavascript("window.__onCompassHeading && window.__onCompassHeading($heading);", null)
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     private val choreographer by lazy { Choreographer.getInstance() }
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -472,7 +529,51 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun startCompassSensor(): Boolean {
+        val sm = (sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as SensorManager)).also {
+            sensorManager = it
+        }
+        stopCompassSensor()
+        val rotSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        if (rotSensor != null) {
+            compassActive = true
+            sm.registerListener(compassListener, rotSensor, SensorManager.SENSOR_DELAY_UI)
+            return true
+        }
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val mag = sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        if (accel != null && mag != null) {
+            compassActive = true
+            sm.registerListener(compassListener, accel, SensorManager.SENSOR_DELAY_UI)
+            sm.registerListener(compassListener, mag, SensorManager.SENSOR_DELAY_UI)
+            return true
+        }
+        return false
+    }
+
+    private fun stopCompassSensor() {
+        compassActive = false
+        sensorManager?.unregisterListener(compassListener)
+    }
+
     inner class Bridge {
+        @JavascriptInterface
+        fun startCompass(): Boolean {
+            var ok = false
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread {
+                ok = startCompassSensor()
+                latch.countDown()
+            }
+            runCatching { latch.await(400, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            return ok
+        }
+
+        @JavascriptInterface
+        fun stopCompass() {
+            runOnUiThread { stopCompassSensor() }
+        }
+
         @JavascriptInterface
         fun requestLocation() {
             runOnUiThread { fetchApproximateLocation() }
@@ -628,11 +729,13 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         stopFineLocationUpdates()
+        stopCompassSensor()
         super.onPause()
     }
 
     override fun onDestroy() {
         stopFineLocationUpdates()
+        stopCompassSensor()
         choreographer.removeFrameCallback(frameCallback)
         webView.destroy()
         super.onDestroy()

@@ -37,6 +37,9 @@
   let lastScrollY = 0;
   let searchTimer = null;
   let mosqueLoc = null;
+  let qiblaBearingDeg = 0;
+  let currentHeadingDeg = null;
+  let wasQiblaAligned = false;
 
   const MOSQUES_CACHE_KEY = "noor_mosques_cache_v1";
   const MOSQUES_PAGE_SIZE = 10;
@@ -48,8 +51,23 @@
     todayView: document.getElementById("todayView"),
     alarmsView: document.getElementById("alarmsView"),
     mosquesView: document.getElementById("mosquesView"),
-    openMosquesBtn: document.getElementById("openMosquesBtn"),
+    qiblaView: document.getElementById("qiblaView"),
+    fabMenuScrim: document.getElementById("fabMenuScrim"),
+    fabMenuRoot: document.getElementById("fabMenuRoot"),
+    fabMenuItems: document.getElementById("fabMenuItems"),
+    fabMenuToggle: document.getElementById("fabMenuToggle"),
+    fabMosquesBtn: document.getElementById("fabMosquesBtn"),
+    fabQiblaBtn: document.getElementById("fabQiblaBtn"),
     backFromMosquesBtn: document.getElementById("backFromMosquesBtn"),
+    backFromQiblaBtn: document.getElementById("backFromQiblaBtn"),
+    qiblaCityBadge: document.getElementById("qiblaCityBadge"),
+    qiblaStatusPill: document.getElementById("qiblaStatusPill"),
+    qiblaDial: document.getElementById("qiblaDial"),
+    qiblaNeedle: document.getElementById("qiblaNeedle"),
+    qiblaRing: document.getElementById("qiblaRing"),
+    qiblaBearingValue: document.getElementById("qiblaBearingValue"),
+    qiblaDistanceValue: document.getElementById("qiblaDistanceValue"),
+    qiblaHint: document.getElementById("qiblaHint"),
     refreshMosquesBtn: document.getElementById("refreshMosquesBtn"),
     mosquesStatus: document.getElementById("mosquesStatus"),
     mosquesStatusText: document.getElementById("mosquesStatusText"),
@@ -177,16 +195,101 @@
     }
   }
 
+  function setFabMenuOpen(open) {
+    if (!el.fabMenuRoot) return;
+    el.fabMenuRoot.classList.toggle("open", open);
+    if (el.fabMenuToggle) el.fabMenuToggle.setAttribute("aria-expanded", String(open));
+    if (el.fabMenuItems) el.fabMenuItems.setAttribute("aria-hidden", String(!open));
+    if (el.fabMenuScrim) {
+      el.fabMenuScrim.hidden = !open;
+      el.fabMenuScrim.classList.toggle("open", open);
+    }
+  }
+
+  function compassDirLabel(deg) {
+    const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  }
+
+  function shortestAngleDelta(fromDeg, toDeg) {
+    return ((toDeg - fromDeg + 540) % 360) - 180;
+  }
+
+  function openQiblaPage() {
+    qiblaBearingDeg = Core.computeQiblaBearing(prefs.lat, prefs.lon);
+    const distKm = Math.round(Core.computeKaabaDistanceKm(prefs.lat, prefs.lon));
+    if (el.qiblaCityBadge) el.qiblaCityBadge.textContent = prefs.city || "Current";
+    if (el.qiblaBearingValue) {
+      el.qiblaBearingValue.textContent = `${Math.round(qiblaBearingDeg)}° ${compassDirLabel(qiblaBearingDeg)}`;
+    }
+    if (el.qiblaDistanceValue) {
+      el.qiblaDistanceValue.textContent = `${distKm.toLocaleString()} km to Makkah`;
+    }
+    if (el.qiblaNeedle) {
+      el.qiblaNeedle.style.transform = `rotate(${qiblaBearingDeg}deg)`;
+    }
+    wasQiblaAligned = false;
+
+    const sensorOk = Bridge && typeof Bridge.startCompass === "function" ? Bridge.startCompass() : false;
+    if (!sensorOk) {
+      if (el.qiblaStatusPill) {
+        el.qiblaStatusPill.textContent = "No compass sensor";
+        el.qiblaStatusPill.classList.remove("aligned");
+      }
+      if (el.qiblaHint) {
+        el.qiblaHint.textContent = "Face the bearing shown above relative to true north.";
+      }
+    } else if (el.qiblaStatusPill) {
+      el.qiblaStatusPill.textContent = "Rotate to align";
+      el.qiblaStatusPill.classList.remove("aligned");
+    }
+  }
+
+  window.__onCompassHeading = function (headingDeg) {
+    if (typeof headingDeg !== "number" || Number.isNaN(headingDeg)) return;
+    if (currentHeadingDeg == null) {
+      currentHeadingDeg = headingDeg;
+    } else {
+      currentHeadingDeg = currentHeadingDeg + shortestAngleDelta(currentHeadingDeg, headingDeg) * 0.25;
+    }
+
+    if (el.qiblaDial) {
+      el.qiblaDial.style.transform = `rotate(${-currentHeadingDeg}deg)`;
+    }
+
+    const diff = shortestAngleDelta(currentHeadingDeg, qiblaBearingDeg);
+    const absDiff = Math.abs(diff);
+    const aligned = absDiff <= 5;
+
+    if (aligned && !wasQiblaAligned) {
+      haptic("confirm");
+    }
+    wasQiblaAligned = aligned;
+
+    if (el.qiblaStatusPill) {
+      el.qiblaStatusPill.classList.toggle("aligned", aligned);
+      el.qiblaStatusPill.textContent = aligned
+        ? "Aligned with Qibla"
+        : `Turn ${Math.round(absDiff)}° ${diff > 0 ? "right" : "left"}`;
+    }
+    if (el.qiblaRing) {
+      el.qiblaRing.classList.toggle("aligned", aligned);
+    }
+  };
+
   function switchPage(page) {
     haptic("click");
+    setFabMenuOpen(false);
     const showAlarms = page === "alarms";
     const showMosques = page === "mosques";
-    const showToday = !showAlarms && !showMosques;
+    const showQibla = page === "qibla";
+    const showToday = !showAlarms && !showMosques && !showQibla;
 
     el.todayView.hidden = !showToday;
     el.alarmsView.hidden = !showAlarms;
     if (el.mosquesView) el.mosquesView.hidden = !showMosques;
-    if (el.openMosquesBtn) el.openMosquesBtn.hidden = !showToday;
+    if (el.qiblaView) el.qiblaView.hidden = !showQibla;
+    if (el.fabMenuRoot) el.fabMenuRoot.hidden = !showToday;
     el.pillDock.classList.toggle("hidden-dock", !showToday);
 
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -195,6 +298,11 @@
       openMosquesPage();
     } else if (Bridge && typeof Bridge.stopPreciseLocation === "function") {
       Bridge.stopPreciseLocation();
+    }
+    if (showQibla) {
+      openQiblaPage();
+    } else if (Bridge && typeof Bridge.stopCompass === "function") {
+      Bridge.stopCompass();
     }
   }
 
@@ -1214,11 +1322,30 @@
     el.openAlarmsBtn.addEventListener("click", () => switchPage("alarms"));
     el.backTodayBtn.addEventListener("click", () => switchPage("today"));
 
-    if (el.openMosquesBtn) {
-      el.openMosquesBtn.addEventListener("click", () => switchPage("mosques"));
+    if (el.fabMenuToggle) {
+      el.fabMenuToggle.addEventListener("click", () => {
+        haptic("tick");
+        const isOpen = el.fabMenuRoot && el.fabMenuRoot.classList.contains("open");
+        setFabMenuOpen(!isOpen);
+      });
+    }
+    if (el.fabMenuScrim) {
+      el.fabMenuScrim.addEventListener("click", () => {
+        haptic("tick");
+        setFabMenuOpen(false);
+      });
+    }
+    if (el.fabMosquesBtn) {
+      el.fabMosquesBtn.addEventListener("click", () => switchPage("mosques"));
+    }
+    if (el.fabQiblaBtn) {
+      el.fabQiblaBtn.addEventListener("click", () => switchPage("qibla"));
     }
     if (el.backFromMosquesBtn) {
       el.backFromMosquesBtn.addEventListener("click", () => switchPage("today"));
+    }
+    if (el.backFromQiblaBtn) {
+      el.backFromQiblaBtn.addEventListener("click", () => switchPage("today"));
     }
     if (el.enablePreciseBtn) {
       el.enablePreciseBtn.addEventListener("click", () => {
