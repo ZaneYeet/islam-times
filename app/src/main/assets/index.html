@@ -29,6 +29,11 @@
         </div>
       </header>
 
+      <div id="updateBanner" class="perm-banner update-banner" hidden>
+        <span id="updateBannerText">Update available</span>
+        <button id="updateInstallBtn" class="perm-btn" type="button">Update</button>
+      </div>
+
       <section id="heroStack" class="hero-stack" aria-live="polite">
         <article id="heroCard" class="hero-card">
           <div id="heroRole" class="hero-role">Current</div>
@@ -308,6 +313,14 @@
             <button class="method-btn" data-method="2" type="button">ISNA</button>
             <button class="method-btn" data-method="4" type="button">Umm al-Qura</button>
           </div>
+        </div>
+
+        <div class="update-row">
+          <div>
+            <span class="field-label update-row-title">App Updates (GitHub)</span>
+            <span id="updateRowStatus" class="update-row-status">Version 1.2.5</span>
+          </div>
+          <button id="checkUpdateBtn" class="map-tool-pill" type="button">Check</button>
         </div>
       </div>
     </div>

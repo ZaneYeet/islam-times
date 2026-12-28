@@ -40,6 +40,9 @@ A minimal, AMOLED-black & gold Android prayer-time app built in **Kotlin + JavaS
 - **Dedicated Prayer Alarms Page (Off by Default)**:
   - Per-namaz **Auto** (prayer time) or **Custom** time picker for Fajr, Dhuhr, Asr, Maghrib, and Isha.
   - Real CC0 recited Adhan audio (**Full**, **10s**, **2× Takbir**) or **Voice (TTS)** that speaks each prayer dynamically (e.g. `"Asr time. Asr time."`), plus a **Test 1m** button.
+- **Built-in GitHub Auto-Updater (v1.2.5)**:
+  - Silently checks GitHub Releases for newer versions (plus a manual **Check** button in `Location & Fiqh`).
+  - Downloads and launches the Android installer directly from `ZaneYeet/islam-times` over HTTPS using a zero-dependency `ApkFileProvider` and strict host/APK validation.
 
 ## Build & Test
 

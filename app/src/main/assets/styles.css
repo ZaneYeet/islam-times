@@ -851,8 +851,31 @@ body {
 }
 
 .perm-banner[hidden],
-.test-status-bar[hidden] {
+.test-status-bar[hidden],
+.update-banner[hidden] {
   display: none;
+}
+
+.update-banner {
+  margin-top: -6px;
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.update-row-title {
+  margin-bottom: 2px;
+}
+
+.update-row-status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .perm-banner {

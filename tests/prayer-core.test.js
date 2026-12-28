@@ -107,4 +107,13 @@ function at(y, m, d, h, min) {
   assert.ok(distDelhi > 3700 && distDelhi < 3950, `Expected Delhi->Makkah ~3830 km, got ${distDelhi}`);
 }
 
-console.log("All 7 Noor prayer-core test suites passed.");
+// 8. Semver version comparison for GitHub auto-updater
+{
+  assert.equal(Core.compareVersions("1.2.5", "1.2.4"), 1);
+  assert.equal(Core.compareVersions("v1.3.0", "1.2.5"), 1);
+  assert.equal(Core.compareVersions("1.2.5", "v1.2.5"), 0);
+  assert.equal(Core.compareVersions("1.2.4", "1.2.5"), -1);
+  assert.equal(Core.compareVersions("1.10.0", "1.9.9"), 1);
+}
+
+console.log("All 8 Noor prayer-core test suites passed.");

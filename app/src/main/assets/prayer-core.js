@@ -276,6 +276,19 @@
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
+  function compareVersions(a, b) {
+    const pa = String(a || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va > vb) return 1;
+      if (va < vb) return -1;
+    }
+    return 0;
+  }
+
   const api = {
     METHODS,
     SCHOOLS,
@@ -290,7 +303,8 @@
     compactAladhanMonth,
     pruneOldDays,
     computeQiblaBearing,
-    computeKaabaDistanceKm
+    computeKaabaDistanceKm,
+    compareVersions
   };
 
   if (typeof module !== "undefined" && module.exports) {

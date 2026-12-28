@@ -36,6 +36,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.math.abs
 
@@ -133,6 +138,12 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Remove any previously downloaded update APK to keep storage minimal
+        runCatching {
+            val stale = File(File(cacheDir, ApkFileProvider.UPDATE_DIR), ApkFileProvider.APK_FILE_NAME)
+            if (stale.exists()) stale.delete()
+        }
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -556,7 +567,148 @@ class MainActivity : Activity() {
         sensorManager?.unregisterListener(compassListener)
     }
 
+    private var updateDownloading = false
+
+    private fun isTrustedUpdateHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val h = host.lowercase(Locale.US)
+        return h == "github.com" || h.endsWith(".github.com") || h.endsWith(".githubusercontent.com")
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String) {
+        if (updateDownloading) return
+        if (!apkUrl.startsWith(TRUSTED_RELEASE_PREFIX) || !apkUrl.lowercase(Locale.US).endsWith(".apk")) {
+            notifyUpdateError("Untrusted update URL")
+            return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            notifyUpdateError("PERMISSION_REQUIRED")
+            return
+        }
+
+        updateDownloading = true
+        Thread {
+            var conn: HttpURLConnection? = null
+            try {
+                var currentUrl = URL(apkUrl)
+                var redirects = 0
+                while (true) {
+                    if (currentUrl.protocol != "https" || !isTrustedUpdateHost(currentUrl.host)) {
+                        throw SecurityException("Blocked redirect host")
+                    }
+                    conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        setRequestProperty("User-Agent", "IslamTimesUpdater/1.2.5")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location") ?: throw IllegalStateException("Empty redirect")
+                        conn.disconnect()
+                        redirects++
+                        if (redirects > 5) throw IllegalStateException("Too many redirects")
+                        currentUrl = URL(currentUrl, loc)
+                        continue
+                    }
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        throw IllegalStateException("HTTP $code")
+                    }
+                    break
+                }
+
+                val dir = File(cacheDir, ApkFileProvider.UPDATE_DIR).apply { mkdirs() }
+                val outFile = File(dir, ApkFileProvider.APK_FILE_NAME)
+                val totalBytes = conn!!.contentLengthLong
+                var downloaded = 0L
+                var lastPct = -1
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            downloaded += n
+                            if (totalBytes > 0) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    runOnUiThread {
+                                        webView.evaluateJavascript("window.__onUpdateProgress && window.__onUpdateProgress($pct);", null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Basic integrity check: APK is a ZIP archive starting with PK\x03\x04
+                if (outFile.length() < 10_000L) {
+                    outFile.delete()
+                    throw IllegalStateException("Incomplete APK download")
+                }
+                val magic = ByteArray(4)
+                FileInputStream(outFile).use { it.read(magic) }
+                if (magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte() ||
+                    magic[2] != 0x03.toByte() || magic[3] != 0x04.toByte()
+                ) {
+                    outFile.delete()
+                    throw IllegalStateException("Downloaded file is not a valid APK")
+                }
+
+                runOnUiThread {
+                    webView.evaluateJavascript("window.__onUpdateReady && window.__onUpdateReady();", null)
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(ApkFileProvider.apkUri(), "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { startActivity(installIntent) }
+                        .onFailure { notifyUpdateError("Could not launch installer") }
+                }
+            } catch (e: Exception) {
+                notifyUpdateError(e.message ?: "Update failed")
+            } finally {
+                conn?.disconnect()
+                updateDownloading = false
+            }
+        }.start()
+    }
+
+    private fun notifyUpdateError(msg: String) {
+        val q = JSONObject.quote(msg)
+        runOnUiThread {
+            webView.evaluateJavascript("window.__onUpdateError && window.__onUpdateError($q);", null)
+        }
+    }
+
     inner class Bridge {
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return runCatching {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.5"
+            }.getOrDefault("1.2.5")
+        }
+
+        @JavascriptInterface
+        fun canInstallUpdates(): Boolean = packageManager.canRequestPackageInstalls()
+
+        @JavascriptInterface
+        fun requestInstallPermission() {
+            runOnUiThread {
+                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                runCatching { startActivity(intent) }
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate(apkUrl: String) {
+            downloadAndInstallApk(apkUrl)
+        }
+
         @JavascriptInterface
         fun startCompass(): Boolean {
             var ok = false
@@ -745,6 +897,7 @@ class MainActivity : Activity() {
         private const val REQ_LOCATION = 1001
         private const val REQ_NOTIF = 1002
         private const val REQ_FINE_LOCATION = 1003
+        private const val TRUSTED_RELEASE_PREFIX = "https://github.com/ZaneYeet/islam-times/releases/download/"
 
         // AGSL shader: custom blur, magnification, and edge refraction without SVG backdrop-filter artifacts
         private const val AGSL_LIQUID_WARP = """

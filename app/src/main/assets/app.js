@@ -110,6 +110,11 @@
     cityResults: document.getElementById("cityResults"),
     schoolSeg: document.getElementById("schoolSeg"),
     methodGrid: document.getElementById("methodGrid"),
+    updateBanner: document.getElementById("updateBanner"),
+    updateBannerText: document.getElementById("updateBannerText"),
+    updateInstallBtn: document.getElementById("updateInstallBtn"),
+    updateRowStatus: document.getElementById("updateRowStatus"),
+    checkUpdateBtn: document.getElementById("checkUpdateBtn"),
     soundSeg: document.getElementById("soundSeg"),
     soundHint: document.getElementById("soundHint"),
     alarmList: document.getElementById("alarmList"),
@@ -1472,6 +1477,115 @@
     );
   }
 
+  const UPDATE_API_URL = "https://api.github.com/repos/ZaneYeet/islam-times/releases/latest";
+  const TRUSTED_APK_PREFIX = "https://github.com/ZaneYeet/islam-times/releases/download/";
+  let availableUpdate = null;
+
+  function getInstalledVersion() {
+    if (Bridge && typeof Bridge.getAppVersion === "function") {
+      return Bridge.getAppVersion();
+    }
+    return "1.2.5";
+  }
+
+  window.__onUpdateProgress = function (pct) {
+    if (el.updateBannerText) {
+      el.updateBannerText.textContent = `Downloading update... ${pct}%`;
+    }
+    if (el.updateInstallBtn) {
+      el.updateInstallBtn.disabled = true;
+      el.updateInstallBtn.textContent = `${pct}%`;
+    }
+  };
+
+  window.__onUpdateReady = function () {
+    if (el.updateBannerText && availableUpdate) {
+      el.updateBannerText.textContent = `v${availableUpdate.version} ready to install`;
+    }
+    if (el.updateInstallBtn) {
+      el.updateInstallBtn.disabled = false;
+      el.updateInstallBtn.textContent = "Install";
+    }
+  };
+
+  window.__onUpdateError = function (msg) {
+    if (msg === "PERMISSION_REQUIRED") {
+      if (el.updateBannerText) el.updateBannerText.textContent = "Allow 'Install unknown apps' to update";
+      if (el.updateInstallBtn) {
+        el.updateInstallBtn.disabled = false;
+        el.updateInstallBtn.textContent = "Allow";
+      }
+      if (Bridge && typeof Bridge.requestInstallPermission === "function") {
+        Bridge.requestInstallPermission();
+      }
+      return;
+    }
+    if (el.updateBannerText) el.updateBannerText.textContent = `Update failed: ${msg || "Try again"}`;
+    if (el.updateInstallBtn) {
+      el.updateInstallBtn.disabled = false;
+      el.updateInstallBtn.textContent = "Retry";
+    }
+  };
+
+  async function checkForGitHubUpdate(manual) {
+    const current = getInstalledVersion();
+    if (el.updateRowStatus && !manual) {
+      el.updateRowStatus.textContent = `Version ${current}`;
+    } else if (el.updateRowStatus && manual) {
+      el.updateRowStatus.textContent = "Checking GitHub...";
+    }
+
+    try {
+      const res = await fetchWithTimeout(UPDATE_API_URL, 6000);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const latestTag = String(json.tag_name || "").replace(/^v/i, "").trim();
+      const assets = Array.isArray(json.assets) ? json.assets : [];
+      const apkAsset = assets.find(
+        (a) =>
+          a &&
+          typeof a.browser_download_url === "string" &&
+          a.browser_download_url.startsWith(TRUSTED_APK_PREFIX) &&
+          a.browser_download_url.toLowerCase().endsWith(".apk")
+      );
+
+      if (latestTag && apkAsset && Core.compareVersions(latestTag, current) > 0) {
+        availableUpdate = { version: latestTag, url: apkAsset.browser_download_url };
+        if (el.updateBanner) el.updateBanner.hidden = false;
+        if (el.updateBannerText) el.updateBannerText.textContent = `Update available · v${latestTag}`;
+        if (el.updateInstallBtn) {
+          el.updateInstallBtn.disabled = false;
+          el.updateInstallBtn.textContent = "Update";
+        }
+        if (el.updateRowStatus) el.updateRowStatus.textContent = `v${latestTag} available (current v${current})`;
+      } else {
+        availableUpdate = null;
+        if (el.updateBanner) el.updateBanner.hidden = true;
+        if (el.updateRowStatus) el.updateRowStatus.textContent = `Up to date (v${current})`;
+      }
+    } catch (_) {
+      if (manual && el.updateRowStatus) {
+        el.updateRowStatus.textContent = `Could not reach GitHub (v${current})`;
+      }
+    }
+  }
+
+  function startUpdateDownload() {
+    if (!availableUpdate || !Bridge) return;
+    if (typeof Bridge.canInstallUpdates === "function" && !Bridge.canInstallUpdates()) {
+      if (typeof Bridge.requestInstallPermission === "function") {
+        Bridge.requestInstallPermission();
+      }
+      if (el.updateBannerText) el.updateBannerText.textContent = "Allow install permission, then tap Update";
+      return;
+    }
+    if (typeof Bridge.downloadAndInstallUpdate === "function") {
+      if (el.updateBannerText) el.updateBannerText.textContent = "Starting download...";
+      if (el.updateInstallBtn) el.updateInstallBtn.disabled = true;
+      Bridge.downloadAndInstallUpdate(availableUpdate.url);
+    }
+  }
+
   function init() {
     renderPrefsUI();
     bindEvents();
@@ -1480,6 +1594,22 @@
     if (prefs.autoLocation && Bridge && typeof Bridge.requestLocation === "function") {
       Bridge.requestLocation();
     }
+
+    if (el.updateInstallBtn) {
+      el.updateInstallBtn.addEventListener("click", () => {
+        haptic("confirm");
+        startUpdateDownload();
+      });
+    }
+    if (el.checkUpdateBtn) {
+      el.checkUpdateBtn.addEventListener("click", () => {
+        haptic("tick");
+        checkForGitHubUpdate(true);
+      });
+    }
+
+    // Silent background check for newer GitHub releases
+    setTimeout(() => checkForGitHubUpdate(false), 2500);
 
     setInterval(renderTick, 1000);
     renderTick();
