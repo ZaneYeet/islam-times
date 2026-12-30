@@ -3,17 +3,17 @@ package com.noor.prayer
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.noor.prayer.ui.LiquidGlassDrawable
+import com.noor.prayer.ui.NoorMotion
+import com.noor.prayer.ui.NoorTokens
 
 class AzanActivity : Activity() {
 
@@ -27,6 +27,9 @@ class AzanActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
+        } else {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
         }
 
         val prayerName = intent.getStringExtra("prayerName") ?: "Prayer"
@@ -35,46 +38,60 @@ class AzanActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK)
-            val pad = dp(32)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF141008.toInt(), NoorTokens.AMULET_BLACK)
+            )
+            val pad = NoorTokens.dp(this@AzanActivity, 32f)
             setPadding(pad, pad, pad, pad)
         }
 
         val label = TextView(this).apply {
             text = prayerName.uppercase()
-            setTextColor(Color.parseColor("#D4AF37"))
+            setTextColor(NoorTokens.GOLD)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             letterSpacing = 0.25f
+            typeface = NoorTokens.FONT_MEDIUM
             gravity = Gravity.CENTER
         }
 
         val timeView = TextView(this).apply {
             text = timeLabel
-            setTextColor(Color.WHITE)
+            setTextColor(NoorTokens.GOLD_BRIGHT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 52f)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            typeface = NoorTokens.FONT_LIGHT
+            fontFeatureSettings = "tnum"
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(40))
+            setPadding(
+                0,
+                NoorTokens.dp(this@AzanActivity, 12f),
+                0,
+                NoorTokens.dp(this@AzanActivity, 44f)
+            )
         }
 
-        val pillBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(999).toFloat()
-            setColor(Color.parseColor("#1AD4AF37"))
-            setStroke(dp(1), Color.parseColor("#66D4AF37"))
-        }
-
-        val dismissBtn = Button(this).apply {
+        val dismissBtn = TextView(this).apply {
             text = "Dismiss"
-            isAllCaps = false
-            setTextColor(Color.parseColor("#E6C775"))
+            setTextColor(NoorTokens.GOLD_BRIGHT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            background = pillBg
-            setPadding(dp(36), dp(14), dp(36), dp(14))
+            typeface = NoorTokens.FONT_MEDIUM
+            gravity = Gravity.CENTER
+            background = LiquidGlassDrawable.fabSurface(
+                NoorTokens.dpF(this@AzanActivity, 999f),
+                NoorTokens.dpF(this@AzanActivity, 1.2f)
+            )
+            setPadding(
+                NoorTokens.dp(this@AzanActivity, 44f),
+                NoorTokens.dp(this@AzanActivity, 15f),
+                NoorTokens.dp(this@AzanActivity, 44f),
+                NoorTokens.dp(this@AzanActivity, 15f)
+            )
             setOnClickListener {
+                NoorMotion.haptic(this, "confirm")
                 stopAndFinish()
             }
         }
+        NoorMotion.attachPressScale(dismissBtn, 0.94f)
 
         root.addView(label)
         root.addView(timeView)
@@ -88,11 +105,4 @@ class AzanActivity : Activity() {
         nm.cancel(AzanAlarmReceiver.NOTIF_ID)
         finish()
     }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
 }

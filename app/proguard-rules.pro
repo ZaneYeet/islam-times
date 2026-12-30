@@ -1,4 +1,2 @@
--keep class com.noor.prayer.MainActivity$Bridge { *; }
--keepclassmembers class com.noor.prayer.MainActivity$Bridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
+# Pure Java & Kotlin native app — no WebView JavascriptInterface keep rules required.
+-keepattributes *Annotation*
