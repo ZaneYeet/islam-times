@@ -36,13 +36,13 @@ A minimal, AMOLED/amulet-black & gold Android prayer-time app built in **pure Ja
 - **Dedicated Prayer Alarms Page (Off by Default)**:
   - Per-namaz **Auto** (prayer time) or **Custom** native `TimePickerDialog` for Fajr, Dhuhr, Asr, Maghrib, and Isha.
   - Real CC0 recited Adhan audio (**Full**, **10s**, **2× Takbir**) or **Voice (TTS)** that speaks each prayer dynamically, plus a **Test 1m** button.
-- **Built-in GitHub Auto-Updater**:
-  - Checks GitHub Releases for newer versions (plus a manual **Check** button in `Location & Fiqh`).
-  - Enforces HTTPS, a strict GitHub host allowlist on every redirect (max 5), a 50 MB size cap, `PK\x03\x04` magic-byte verification, and serves the APK via zero-dependency `ApkFileProvider`.
+- **Built-in GitHub Update Check**:
+  - Checks GitHub Releases for newer versions (plus a manual **Check** button in `Location & Fiqh`) and opens the release page safely in your browser — **no `REQUEST_INSTALL_PACKAGES` permission** and no in-app APK dropper behavior (Play Protect-friendly).
 
 ## Security Hardening
 
 - Zero WebView / `JavascriptInterface` / DOM / `file://` attack surface.
+- No `REQUEST_INSTALL_PACKAGES` or APK `FileProvider` (browser-based update links only).
 - `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, and `PendingIntent.FLAG_IMMUTABLE` everywhere.
 - Privacy-first permissions: `ACCESS_COARSE_LOCATION` on Home; `ACCESS_FINE_LOCATION` requested **only** on Nearby Mosques and stopped immediately on exit; compass sensor unregistered immediately on exit.
 

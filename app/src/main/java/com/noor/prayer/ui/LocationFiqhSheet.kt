@@ -52,6 +52,8 @@ class LocationFiqhSheet(
         visibility = View.GONE
         alpha = 0f
         setBackgroundColor(0xB8000000.toInt())
+        elevation = NoorTokens.dpF(context, 40f)
+        translationZ = NoorTokens.dpF(context, 40f)
         setOnClickListener { close() }
 
         val d = { v: Float -> NoorTokens.dp(context, v) }
@@ -323,7 +325,7 @@ class LocationFiqhSheet(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         }
         updateStatusText = TextView(context).apply {
-            text = "Version 1.2.5"
+            text = "Version 2.0.0"
             setTextColor(NoorTokens.TEXT_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         }
@@ -372,6 +374,7 @@ class LocationFiqhSheet(
         prefsRef = prefs
         renderSelections()
         isOpen = true
+        bringToFront()
         visibility = View.VISIBLE
         if (NoorMotion.isReducedMotion(context)) {
             alpha = 1f

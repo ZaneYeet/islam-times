@@ -46,11 +46,6 @@ import com.noor.prayer.ui.MosquesView
 import com.noor.prayer.ui.NoorMotion
 import com.noor.prayer.ui.NoorTokens
 import com.noor.prayer.ui.QiblaView
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -129,7 +124,6 @@ class MainActivity : Activity() {
     private var currentPage = PAGE_TODAY
     private var mosqueLoc: Pair<Double, Double>? = null
     private var availableUpdate: NetworkClient.UpdateInfo? = null
-    @Volatile private var updateDownloading = false
 
     private var topInsetPx = 0
     private var bottomInsetPx = 0
@@ -222,12 +216,6 @@ class MainActivity : Activity() {
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Clean up any stale downloaded APK to minimize storage footprint
-        runCatching {
-            val stale = File(File(cacheDir, ApkFileProvider.UPDATE_DIR), ApkFileProvider.APK_FILE_NAME)
-            if (stale.exists()) stale.delete()
-        }
 
         store = AppPrefs(this)
         prefs = store.load()
@@ -720,7 +708,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(d(22f), d(17f), d(22f), d(17f))
             background = pillDrawable
-            elevation = NoorTokens.dpF(this@MainActivity, 18f)
+            elevation = NoorTokens.dpF(this@MainActivity, 10f)
             setOnClickListener {
                 NoorMotion.haptic(this, "click")
                 togglePill()
@@ -839,6 +827,7 @@ class MainActivity : Activity() {
             setBackgroundColor(0x8F000000.toInt())
             visibility = View.GONE
             alpha = 0f
+            elevation = NoorTokens.dpF(this@MainActivity, 18f)
             setOnClickListener { setFabMenuOpen(false) }
         }
         rootFrame.addView(fabScrim, FrameLayout.LayoutParams(
@@ -849,6 +838,7 @@ class MainActivity : Activity() {
         fabRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
+            elevation = NoorTokens.dpF(this@MainActivity, 20f)
         }
 
         fabQiblaItem = buildFabActionPill("Qibla", "⌖") { switchPage(PAGE_QIBLA) }
@@ -1744,10 +1734,10 @@ class MainActivity : Activity() {
         }
     }
 
-    // Strict HTTPS GitHub Auto-Updater
+    // GitHub Release Update Check (opens browser — no REQUEST_INSTALL_PACKAGES)
     private fun installedVersion(): String = runCatching {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.5"
-    }.getOrDefault("1.2.5")
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.0"
+    }.getOrDefault("2.0.0")
 
     private fun checkForGitHubUpdate(manual: Boolean) {
         val current = installedVersion()
@@ -1760,7 +1750,7 @@ class MainActivity : Activity() {
                     updateBanner.visibility = View.VISIBLE
                     updateBannerText.text = "Update available · v${info.version}"
                     updateInstallBtn.isEnabled = true
-                    updateInstallBtn.text = "Update"
+                    updateInstallBtn.text = "View"
                     sheet.setUpdateStatus("v${info.version} available (current v$current)")
                 } else {
                     availableUpdate = null
@@ -1774,131 +1764,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun isTrustedUpdateHost(host: String?): Boolean {
-        if (host.isNullOrBlank()) return false
-        val h = host.lowercase(Locale.US)
-        return h == "github.com" || h.endsWith(".github.com") || h.endsWith(".githubusercontent.com")
-    }
-
     private fun startUpdateDownload() {
-        val info = availableUpdate ?: return
-        if (updateDownloading) return
-        if (!info.apkUrl.startsWith(NetworkClient.TRUSTED_RELEASE_PREFIX) ||
-            !info.apkUrl.lowercase(Locale.US).endsWith(".apk")
-        ) {
-            updateBannerText.text = "Untrusted update URL"
-            return
-        }
-        if (!packageManager.canRequestPackageInstalls()) {
-            updateBannerText.text = "Allow 'Install unknown apps' to update"
-            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                data = Uri.parse("package:$packageName")
-            }
-            runCatching { startActivity(intent) }
-            return
-        }
-
-        updateDownloading = true
-        updateInstallBtn.isEnabled = false
-        updateBannerText.text = "Starting download..."
-
-        NetworkClient.executor.execute {
-            var conn: HttpURLConnection? = null
-            try {
-                var currentUrl = URL(info.apkUrl)
-                var redirects = 0
-                while (true) {
-                    if (currentUrl.protocol != "https" || !isTrustedUpdateHost(currentUrl.host)) {
-                        throw SecurityException("Blocked redirect host")
-                    }
-                    conn = (currentUrl.openConnection() as HttpURLConnection).apply {
-                        instanceFollowRedirects = false
-                        connectTimeout = 15_000
-                        readTimeout = 30_000
-                        setRequestProperty("User-Agent", "IslamTimesUpdater/${installedVersion()}")
-                    }
-                    val code = conn.responseCode
-                    if (code in 300..399) {
-                        val loc = conn.getHeaderField("Location") ?: throw IllegalStateException("Empty redirect")
-                        conn.disconnect()
-                        redirects++
-                        if (redirects > 5) throw IllegalStateException("Too many redirects")
-                        currentUrl = URL(currentUrl, loc)
-                        continue
-                    }
-                    if (code != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP $code")
-                    break
-                }
-
-                val totalBytes = conn!!.contentLengthLong
-                if (totalBytes > MAX_APK_BYTES) throw IllegalStateException("APK too large")
-
-                val dir = File(cacheDir, ApkFileProvider.UPDATE_DIR).apply { mkdirs() }
-                val outFile = File(dir, ApkFileProvider.APK_FILE_NAME)
-                var downloaded = 0L
-                var lastPct = -1
-
-                conn.inputStream.use { input ->
-                    FileOutputStream(outFile).use { output ->
-                        val buf = ByteArray(16 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            downloaded += n
-                            if (downloaded > MAX_APK_BYTES) {
-                                outFile.delete()
-                                throw IllegalStateException("APK size limit exceeded")
-                            }
-                            output.write(buf, 0, n)
-                            if (totalBytes > 0) {
-                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    handler.post {
-                                        updateBannerText.text = "Downloading update... $pct%"
-                                        updateInstallBtn.text = "$pct%"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Verify ZIP/APK magic bytes (PK\x03\x04) and minimum size
-                if (outFile.length() < 10_000L) {
-                    outFile.delete()
-                    throw IllegalStateException("Incomplete APK")
-                }
-                val magic = ByteArray(4)
-                FileInputStream(outFile).use { it.read(magic) }
-                if (magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte() ||
-                    magic[2] != 0x03.toByte() || magic[3] != 0x04.toByte()
-                ) {
-                    outFile.delete()
-                    throw IllegalStateException("Invalid APK file")
-                }
-
-                handler.post {
-                    updateBannerText.text = "v${info.version} ready to install"
-                    updateInstallBtn.isEnabled = true
-                    updateInstallBtn.text = "Install"
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(ApkFileProvider.apkUri(), "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { startActivity(installIntent) }
-                        .onFailure { updateBannerText.text = "Could not launch installer" }
-                }
-            } catch (e: Exception) {
-                handler.post {
-                    updateBannerText.text = "Update failed: ${e.message ?: "Try again"}"
-                    updateInstallBtn.isEnabled = true
-                    updateInstallBtn.text = "Retry"
-                }
-            } finally {
-                conn?.disconnect()
-                updateDownloading = false
-            }
+        val url = availableUpdate?.releaseUrl ?: NetworkClient.RELEASES_PAGE_URL
+        if (!url.startsWith("https://github.com/ZaneYeet/islam-times/releases")) return
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
     }
 
@@ -2059,7 +1929,6 @@ class MainActivity : Activity() {
         private const val REQ_LOCATION = 1001
         private const val REQ_NOTIF = 1002
         private const val REQ_FINE_LOCATION = 1003
-        private const val MAX_APK_BYTES = 50L * 1024L * 1024L
 
         private const val AGSL_LIQUID_WARP = """
             uniform shader composable;

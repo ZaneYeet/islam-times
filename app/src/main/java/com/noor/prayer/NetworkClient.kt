@@ -22,8 +22,8 @@ import java.util.regex.Pattern
 object NetworkClient {
 
     private const val MAX_JSON_BYTES = 2 * 1024 * 1024 // 2 MB cap prevents OOM on malicious/broken responses
-    private const val USER_AGENT = "IslamTimes/1.2.5 (Android)"
-    const val TRUSTED_RELEASE_PREFIX = "https://github.com/ZaneYeet/islam-times/releases/download/"
+    private const val USER_AGENT = "IslamTimes/2.0.0 (Android)"
+    const val RELEASES_PAGE_URL = "https://github.com/ZaneYeet/islam-times/releases/latest"
 
     private val TIME_PATTERN = Pattern.compile("\\d{1,2}:\\d{2}")
     private val WIKI_MOSQUE_PATTERN = Pattern.compile("masjid|mosque|idgah|dargah|jama|imambara", Pattern.CASE_INSENSITIVE)
@@ -31,7 +31,7 @@ object NetworkClient {
     val executor = Executors.newCachedThreadPool()
 
     data class CityCandidate(val name: String, val label: String, val lat: Double, val lon: Double)
-    data class UpdateInfo(val version: String, val apkUrl: String)
+    data class UpdateInfo(val version: String, val releaseUrl: String)
 
     private fun httpGetString(urlStr: String, timeoutMs: Int = 6000): String? {
         var conn: HttpURLConnection? = null
@@ -121,15 +121,14 @@ object NetworkClient {
         return runCatching {
             val json = JSONObject(body)
             val tag = json.optString("tag_name", "").removePrefix("v").removePrefix("V").trim()
-            val assets = json.optJSONArray("assets") ?: return null
-            for (i in 0 until assets.length()) {
-                val a = assets.optJSONObject(i) ?: continue
-                val dl = a.optString("browser_download_url", "")
-                if (dl.startsWith(TRUSTED_RELEASE_PREFIX) && dl.lowercase(Locale.US).endsWith(".apk")) {
-                    return UpdateInfo(tag, dl)
-                }
+            if (tag.isBlank()) return null
+            val htmlUrl = json.optString("html_url", "").ifBlank { RELEASES_PAGE_URL }
+            val safeUrl = if (htmlUrl.startsWith("https://github.com/ZaneYeet/islam-times/releases")) {
+                htmlUrl
+            } else {
+                RELEASES_PAGE_URL
             }
-            null
+            UpdateInfo(tag, safeUrl)
         }.getOrNull()
     }
 
