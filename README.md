@@ -35,7 +35,7 @@ A minimal, AMOLED/amulet-black & gold Android prayer-time app built in **pure Ja
   - Instant pill toggle between **Shafi'i** and **Hanafi**, plus **Karachi**, **MWL**, **ISNA**, and **Umm al-Qura** calculation methods.
 - **Dedicated Prayer Alarms Page (Off by Default)**:
   - Per-namaz **Auto** (prayer time) or **Custom** native `TimePickerDialog` for Fajr, Dhuhr, Asr, Maghrib, and Isha.
-  - Real CC0 recited Adhan audio (**Full**, **10s**, **2× Takbir**) or **Voice (TTS)** that speaks each prayer dynamically, plus a **Test 1m** button.
+  - Real recited Adhan audio (**Full** or **2× Takbir**) or **Voice (TTS)** that speaks each prayer dynamically, plus a **Test 1m** button.
 - **Built-in GitHub Update Check**:
   - Checks GitHub Releases for newer versions (plus a manual **Check** button in `Location & Fiqh`) and opens the release page safely in your browser — **no `REQUEST_INSTALL_PACKAGES` permission** and no in-app APK dropper behavior (Play Protect-friendly).
 

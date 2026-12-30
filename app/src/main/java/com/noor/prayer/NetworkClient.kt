@@ -22,7 +22,7 @@ import java.util.regex.Pattern
 object NetworkClient {
 
     private const val MAX_JSON_BYTES = 2 * 1024 * 1024 // 2 MB cap prevents OOM on malicious/broken responses
-    private const val USER_AGENT = "IslamTimes/2.0.0 (Android)"
+    private const val USER_AGENT = "IslamTimes/2.0.1 (Android)"
     const val RELEASES_PAGE_URL = "https://github.com/ZaneYeet/islam-times/releases/latest"
 
     private val TIME_PATTERN = Pattern.compile("\\d{1,2}:\\d{2}")

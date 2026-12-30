@@ -1660,7 +1660,7 @@ class MainActivity : Activity() {
     private fun scheduleTestAzan(soundMode: String, prayerName: String): Long {
         val triggerAt = System.currentTimeMillis() + 60_000L
         val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val mode = if (soundMode == "off") "10sec" else soundMode
+        val mode = if (soundMode == "off" || soundMode == "10sec") "takbir" else soundMode
         val intent = Intent(this, AzanAlarmReceiver::class.java).apply {
             putExtra("prayerName", prayerName.ifBlank { "Asr" })
             putExtra("timeLabel", "1 min test")
@@ -1736,8 +1736,8 @@ class MainActivity : Activity() {
 
     // GitHub Release Update Check (opens browser — no REQUEST_INSTALL_PACKAGES)
     private fun installedVersion(): String = runCatching {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.0"
-    }.getOrDefault("2.0.0")
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.1"
+    }.getOrDefault("2.0.1")
 
     private fun checkForGitHubUpdate(manual: Boolean) {
         val current = installedVersion()

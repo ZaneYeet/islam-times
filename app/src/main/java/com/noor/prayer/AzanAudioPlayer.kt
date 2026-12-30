@@ -26,10 +26,10 @@ object AzanAudioPlayer {
             return
         }
 
-        val durationLimitMs: Long = when (soundMode) {
-            "10sec" -> 10_000L
-            "takbir" -> 13_500L
-            else -> 0L
+        val rawResId: Int = if (soundMode == "takbir" || soundMode == "10sec") {
+            R.raw.azan_takbir
+        } else {
+            R.raw.azan_full
         }
 
         try {
@@ -40,7 +40,7 @@ object AzanAudioPlayer {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                val afd = appCtx.resources.openRawResourceFd(R.raw.azan_full)
+                val afd = appCtx.resources.openRawResourceFd(rawResId)
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
                 setOnCompletionListener {
@@ -49,14 +49,6 @@ object AzanAudioPlayer {
                 }
                 prepare()
                 start()
-            }
-            if (durationLimitMs > 0L) {
-                val r = Runnable {
-                    stop()
-                    onDone?.invoke()
-                }
-                stopRunnable = r
-                mainHandler.postDelayed(r, durationLimitMs)
             }
         } catch (_: Exception) {
             stop()

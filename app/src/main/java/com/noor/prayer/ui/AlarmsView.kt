@@ -195,7 +195,6 @@ class AlarmsView(
         val modes = listOf(
             "off" to "Off",
             "full" to "Full",
-            "10sec" to "10s",
             "takbir" to "2× Takbir",
             "tts" to "Voice"
         )
@@ -302,8 +301,7 @@ class AlarmsView(
 
         soundHint.text = when (prefs.sound) {
             "full" -> "Plays the full recited Adhan."
-            "10sec" -> "Plays the opening 10 seconds of the Adhan."
-            "takbir" -> "Plays the opening Allahu Akbar twice."
+            "takbir" -> "Plays the opening 2× Takbir."
             "tts" -> "Speaks e.g. 'Asr time. Asr time.' using your phone's voice."
             else -> "Alarms are off. Select a sound mode to enable prayer alarms."
         }
@@ -363,7 +361,7 @@ class AlarmsView(
                 val next = !(prefs.alarms[name] ?: false)
                 prefs.alarms[name] = next
                 if (next && prefs.sound == "off") {
-                    prefs.sound = "10sec"
+                    prefs.sound = "takbir"
                 }
                 if (next && !hasAlarmPermissions()) {
                     onRequestPermissions()

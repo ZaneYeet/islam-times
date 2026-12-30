@@ -325,7 +325,7 @@ class LocationFiqhSheet(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         }
         updateStatusText = TextView(context).apply {
-            text = "Version 2.0.0"
+            text = "Version 2.0.1"
             setTextColor(NoorTokens.TEXT_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         }
